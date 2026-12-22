@@ -7,12 +7,14 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+directories = "6.0.0"
 httparse = "1.10.1"
 keyring = "4.2.0"
 netdev = "0.48.1"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-platform-verifier = "0.7.1"
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 sha2 = "0.11.3"
 socket2 = "0.6.7"
 toml = "1.2.3"

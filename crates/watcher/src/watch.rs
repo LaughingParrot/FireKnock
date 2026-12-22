@@ -1,10 +1,11 @@
 //! The loop that keeps the user logged in.
-use crate::store::{State, Store, now};
 use fortinet_core::config::{Config, Profile};
 use fortinet_core::http::{Client, Cookies, NetError};
 use fortinet_core::login::{Online, Outcome, check_online, log_in};
 use fortinet_core::schedule::Schedule;
+use fortinet_core::store::{State, Store, duration, now};
 use fortinet_core::{credentials, net};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 use url::Url;
 
@@ -16,13 +17,25 @@ pub fn client(config: &Config) -> Client {
 }
 
 pub fn run(store: Store) -> Result<(), String> {
-    let Some(_lock) = store.lock()? else {
-        return Err("the watcher is already running".into());
+    // The window tests this lock for an instant to see if a watcher runs, so try again.
+    let mut tries = 0;
+    let _lock = loop {
+        match store.lock()? {
+            Some(lock) => break lock,
+            None if tries < 5 => tries += 1,
+            None => return Err("the watcher is already running".into()),
+        }
+        std::thread::sleep(Duration::from_millis(100));
     };
     let config = store.config()?;
     let mut w = Watcher { changed_at: store.config_changed_at(), network: network(), store, config, schedule: Schedule::default(), state: State::default(), failed_checks: 0, keepalive: None, told: None };
+    w.store.take_stop_request(); // left over from an earlier run
     w.store.log("started");
     loop {
+        if w.store.take_stop_request() {
+            w.store.log("stopped");
+            return Ok(());
+        }
         w.tick();
         std::thread::sleep(TICK);
     }
@@ -75,6 +88,15 @@ impl Watcher {
         if self.store.take_login_request() {
             self.schedule.retry_now();
             self.told = None;
+        }
+        if self.store.paused() {
+            if self.state.status != "paused" {
+                self.show("paused", "");
+            }
+            return;
+        }
+        if self.state.status == "paused" {
+            self.schedule.network_changed(); // check at once after a pause
         }
         if self.schedule.due(now()) {
             self.step();
@@ -156,6 +178,7 @@ impl Watcher {
                 self.store.log(&format!("{} rejected the login", p.name));
                 if self.schedule.stopped.is_some() {
                     self.tell("The portal rejected your login", "Trying has stopped, to lower the risk of locking your account. Save your new password to continue.");
+                    open_window();
                 }
             }
             Outcome::Unsupported(why) => {
@@ -177,6 +200,7 @@ impl Watcher {
                 self.show("certificate", &reason);
                 self.store.log(&format!("{}: certificate not trusted: {reason}", p.name));
                 self.tell("The portal's certificate isn't trusted", "Nothing was sent. Check the certificate before approving it.");
+                open_window();
             }
             Outcome::Network(e) => {
                 if link.is_none() {
@@ -193,6 +217,7 @@ impl Watcher {
         self.show("needs password", why);
         self.store.log(&format!("{}: {why}", p.name));
         self.tell("Password needed", &format!("{}: {why}.", p.name));
+        open_window();
         true
     }
 
@@ -230,10 +255,12 @@ impl Watcher {
     }
 }
 
-pub fn duration(seconds: u64) -> String {
-    match (seconds / 3600, seconds / 60 % 60) {
-        (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m} min"),
+/// Opens the window next to this program, for problems only the user can fix.
+fn open_window() {
+    let Ok(here) = std::env::current_exe() else { return };
+    let window = here.with_file_name(format!("fortinet-ui{}", std::env::consts::EXE_SUFFIX));
+    if window.exists() {
+        // It outlives this program, so it must not hold on to its output.
+        let _ = Command::new(window).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     }
 }

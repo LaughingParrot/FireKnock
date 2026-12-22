@@ -1,6 +1,5 @@
 //! Background program and commands for Fortinet Auto Login.
 mod diagnose;
-mod store;
 mod watch;
 
 use fortinet_core::config::{Config, Profile};
@@ -9,7 +8,7 @@ use fortinet_core::login::{Outcome, log_in};
 use fortinet_core::credentials;
 use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
-use store::{Store, now};
+use fortinet_core::store::{Store, duration, now};
 
 const HELP: &str = "\
 Fortinet Auto Login
@@ -20,6 +19,7 @@ Fortinet Auto Login
   trust <name>                    Look at a portal's certificate and approve it
   login <name>                    Log in once, now
   run                             Watch the connection and log in when needed
+  stop                            Stop the watcher
   status                          Show what the watcher is doing
   diagnose                        Save a report about the portal, without logging in
   remove <name>                   Remove a network and its password
@@ -28,6 +28,16 @@ Fortinet Auto Login
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // The window reads these codes, so keep them the same.
+    if let ["login", name] = args[..] {
+        return match Store::open().and_then(|s| login(&s, name)) {
+            Ok(code) => ExitCode::from(code),
+            Err(e) => {
+                eprintln!("Error: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match command(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -58,8 +68,15 @@ fn command(args: &[&str]) -> Result<(), String> {
             Ok(())
         }
         ["trust", name] => trust(&store, name),
-        ["login", name] => login(&store, name),
         ["run"] => watch::run(store),
+        ["stop"] => {
+            if !store.watcher_running() {
+                return Err("the watcher isn't running".into());
+            }
+            store.request_stop()?;
+            println!("Stopping.");
+            Ok(())
+        }
         ["status"] => {
             status(&store);
             Ok(())
@@ -147,32 +164,32 @@ fn trust(store: &Store, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn login(store: &Store, name: &str) -> Result<(), String> {
+/// Returns 0 if logged in, 10 if already online, 11 if rejected, 12 if unreachable
+/// and 13 if the portal can't be used.
+fn login(store: &Store, name: &str) -> Result<u8, String> {
     let (config, p) = find(store, name)?;
     let password = credentials::load(&p)?.ok_or("no password is saved. Use set-password first")?;
     let client = watch::client(&config);
     let link = match fortinet_core::login::check_online(&client, &config.check) {
         fortinet_core::login::Online::Yes => {
             println!("Already online.");
-            return Ok(());
+            return Ok(10);
         }
         fortinet_core::login::Online::Portal(l) => Some(l),
         _ => None,
     };
-    match log_in(&client, &config.check, &p, &password, link.as_ref()) {
-        Outcome::LoggedIn(_) => {
-            println!("Logged in to {}.", p.name);
-            Ok(())
-        }
-        Outcome::Rejected => Err("the portal rejected your username or password".into()),
-        Outcome::Unsupported(e) | Outcome::Unexpected(e) => Err(e),
-        Outcome::Network(e) => Err(e.to_string()),
-    }
+    let (code, text) = match log_in(&client, &config.check, &p, &password, link.as_ref()) {
+        Outcome::LoggedIn(_) => (0, format!("Logged in to {}.", p.name)),
+        Outcome::Rejected => (11, "The portal rejected your username or password.".into()),
+        Outcome::Network(e) => (12, format!("Couldn't reach the portal: {e}.")),
+        Outcome::Unsupported(e) | Outcome::Unexpected(e) => (13, format!("Couldn't log in: {e}.")),
+    };
+    println!("{text}");
+    Ok(code)
 }
 
 fn status(store: &Store) {
-    // The lock is free only when no watcher is running.
-    if !matches!(store.lock(), Ok(None)) {
+    if !store.watcher_running() {
         println!("The watcher isn't running.");
         return;
     }
@@ -188,6 +205,6 @@ fn status(store: &Store) {
         println!("Network: {p}");
     }
     if let Some(e) = s.expires_at.filter(|e| *e > now()) {
-        println!("Next login: in about {}", watch::duration(e - now()));
+        println!("Next login: in about {}", duration(e - now()));
     }
 }

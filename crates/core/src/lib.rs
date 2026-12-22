@@ -6,3 +6,4 @@ pub mod login;
 pub mod net;
 pub mod portal;
 pub mod schedule;
+pub mod store;

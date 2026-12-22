@@ -1,0 +1,226 @@
+export global Theme {
+    out property <color> bg: #1a0f1f;
+    out property <color> side: #140b18;
+    out property <color> field: #120a16;
+    out property <color> panel: #271a2e;
+    out property <color> raised: #382741;
+    out property <color> line: #3b2a45;
+    out property <color> rose: #ff8fa3;
+    out property <color> soft: #ded3e6;
+    out property <color> ink: #1a0f1f;
+}
+
+export component Title inherits Text {
+    color: white;
+    font-size: 34px;
+    font-weight: 300;
+}
+
+export component Note inherits Text {
+    color: Theme.soft;
+    font-size: 15px;
+    wrap: word-wrap;
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 44px;
+    min-width: label.preferred-width + 44px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    opacity: enabled ? 1 : 0.5;
+    background: primary ? Theme.rose : Theme.raised;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: white;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    states [
+        pressed when touch.pressed: { background: primary ? Theme.rose.darker(20%) : Theme.raised.darker(20%); }
+        hover when touch.has-hover: { background: primary ? Theme.rose.brighter(8%) : Theme.raised.brighter(20%); }
+    ]
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    label := Text {
+        text: root.text;
+        color: root.primary ? Theme.ink : white;
+        font-size: 15px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Switch inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked;
+    callback toggled(bool);
+    width: 46px;
+    height: 26px;
+    border-radius: 13px;
+    background: checked ? Theme.rose : #6b587c;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: white;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    accessible-action-default => { root.toggled(!root.checked); }
+    focus := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.toggled(!root.checked); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        x: root.checked ? 23px : 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.checked ? Theme.ink : white;
+        animate x { duration: 120ms; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> password;
+    in-out property <string> text <=> input.text;
+    callback accepted;
+    spacing: 6px;
+    alignment: start;
+    if label != "": Text { text: label; color: white; font-size: 15px; }
+    Rectangle {
+        height: 44px;
+        border-radius: 8px;
+        background: Theme.field;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Theme.rose : #6b5579;
+        clip: true;
+        TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+        if input.text == "": Text {
+            x: 14px;
+            text: hint;
+            color: #a596b0;
+            font-size: 15px;
+            vertical-alignment: center;
+            height: parent.height;
+        }
+        input := TextInput {
+            x: 14px;
+            width: parent.width - 28px;
+            height: parent.height;
+            color: white;
+            font-size: 15px;
+            single-line: true;
+            vertical-alignment: center;
+            input-type: root.password ? InputType.password : InputType.text;
+            selection-background-color: Theme.rose;
+            selection-foreground-color: Theme.ink;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accepted => { root.accepted(); }
+        }
+    }
+}
+
+export component Panel inherits Rectangle {
+    background: Theme.panel;
+    border-radius: 10px;
+    VerticalLayout { padding-left: 18px; padding-right: 18px; padding-top: 6px; padding-bottom: 6px; @children }
+}
+
+export component Row inherits Rectangle {
+    in property <string> label;
+    in property <string> note;
+    in property <string> value;
+    in property <bool> last;
+    HorizontalLayout {
+        spacing: 14px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: label; color: white; font-size: 15px; wrap: word-wrap; }
+            if note != "": Text { text: note; color: Theme.soft; font-size: 13.5px; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            HorizontalLayout {
+                spacing: 10px;
+                if value != "": Text { text: value; color: white; font-size: 15px; horizontal-alignment: right; vertical-alignment: center; }
+                @children
+            }
+        }
+    }
+    if !last: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+}
+
+export component Banner inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    background: Theme.rose;
+    border-radius: 10px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: title + ". " + text;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 2px;
+        if title != "": Text { text: title; color: Theme.ink; font-size: 19px; font-weight: 600; wrap: word-wrap; }
+        if root.text != "": Text { text: root.text; color: Theme.ink; font-size: 15px; wrap: word-wrap; }
+    }
+}
+
+export component Busy inherits Rectangle {
+    height: 8px;
+    border-radius: 4px;
+    background: Theme.raised;
+    clip: true;
+    Rectangle {
+        width: parent.width * 0.3;
+        x: (parent.width + self.width) * mod(animation-tick(), 1.4s) / 1.4s - self.width;
+        border-radius: 4px;
+        background: Theme.rose;
+    }
+}
+
+export component Page inherits Flickable {
+    content-height: body.preferred-height;
+    content-width: self.width;
+    body := VerticalLayout {
+        width: root.width;
+        padding: 30px;
+        spacing: 16px;
+        alignment: start;
+        @children
+    }
+    if root.content-height > root.height: Rectangle {
+        x: root.width - 8px;
+        y: -root.content-y + (-root.content-y / root.content-height) * root.height;
+        width: 5px;
+        height: root.height * root.height / root.content-height;
+        border-radius: 2.5px;
+        background: #6b5579;
+    }
+}

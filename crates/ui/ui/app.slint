@@ -1,0 +1,341 @@
+import { Theme, Title, Note, Btn, Switch, Field, Panel, Row, Banner, Busy, Page } from "parts.slint";
+
+export enum Tab { status, networks, settings, log, edit, setup }
+export enum Step { find, busy, confirm, sign-in, done }
+
+export struct Network { name: string, portal: string, enabled: bool }
+export struct LogLine { when: string, text: string }
+
+export struct StatusView {
+    network: string,
+    line: string,
+    big: string,
+    caption: string,
+    // Below 0 hides the bar.
+    left: float,
+    problem: string,
+    problem-text: string,
+    needs-password: bool,
+    running: bool,
+    paused: bool,
+    internet: string,
+    portal: string,
+}
+
+export struct SettingsForm {
+    check-url: string, check-status: string, check-text: string,
+    check-seconds: string, near-seconds: string, timeout: string, retry: string,
+    rejected: string, unexpected: string, notifications: bool,
+}
+
+export struct NetworkForm {
+    original: string, name: string, portal: string, username: string, login-path: string,
+    session: string, keepalive: string, certificate: string, allow-http: bool,
+    adapter: string, user-field: string, password-field: string, extra: string,
+}
+
+export struct Found {
+    address: string, portal: string, name: string,
+    certificate: string, fingerprint: string,
+    // Shown in the warning area; empty if all is well.
+    warning: string,
+}
+
+component Tab-button inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked;
+    height: 42px;
+    border-radius: 8px;
+    background: active ? Theme.raised : touch.has-hover ? Theme.panel : transparent;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: white;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Text { x: 14px; text: root.text; color: active ? white : Theme.soft; font-size: 15px; font-weight: active ? 600 : 400; vertical-alignment: center; height: parent.height; }
+}
+
+export component AppWindow inherits Window {
+    title: "Fortinet Auto Login";
+    icon: @image-url("icon.svg");
+    background: Theme.bg;
+    default-font-size: 15px;
+    preferred-width: 940px;
+    preferred-height: 640px;
+    min-width: 640px;
+    min-height: 480px;
+
+    in-out property <Tab> tab;
+    in-out property <Step> step;
+    in property <StatusView> status;
+    in property <[Network]> networks;
+    in property <[LogLine]> log;
+    in-out property <SettingsForm> settings;
+    in-out property <NetworkForm> network;
+    in-out property <Found> found;
+    in-out property <string> error;
+    in-out property <string> saved;
+    in-out property <bool> advanced;
+    in-out property <bool> autostart;
+    in-out property <string> busy-text;
+    in-out property <string> done-title;
+    in-out property <string> done-text;
+    in-out property <bool> can-skip;
+    in-out property <string> password;
+    in-out property <string> username;
+    in-out property <string> address;
+
+    callback open-tab(Tab);
+    callback login-now;
+    callback set-paused(bool);
+    callback start-watcher;
+    callback save-password(string);
+    callback toggle-network(string, bool);
+    callback edit-network(string);
+    callback save-network;
+    callback remove-network(string);
+    callback add-network;
+    callback save-settings;
+    callback default-settings;
+    callback set-autostart(bool);
+    callback detect;
+    callback use-preset;
+    callback use-address(string);
+    callback approve;
+    callback test-login;
+    callback skip-test;
+    callback cancel-setup;
+    callback finish;
+
+    HorizontalLayout {
+        if tab != Tab.setup: Rectangle {
+            width: 176px;
+            background: Theme.side;
+            VerticalLayout {
+                padding: 12px;
+                padding-top: 20px;
+                spacing: 4px;
+                alignment: start;
+                Tab-button { text: "Status"; active: tab == Tab.status; clicked => { open-tab(Tab.status); } }
+                Tab-button { text: "Networks"; active: tab == Tab.networks || tab == Tab.edit; clicked => { open-tab(Tab.networks); } }
+                Tab-button { text: "Settings"; active: tab == Tab.settings; clicked => { open-tab(Tab.settings); } }
+                Tab-button { text: "Log"; active: tab == Tab.log; clicked => { open-tab(Tab.log); } }
+            }
+        }
+
+        if tab == Tab.status: Page {
+            VerticalLayout {
+                Text { text: status.network; color: white; font-size: 19px; font-weight: 600; }
+                Note { text: status.line; }
+            }
+            if status.problem != "": Banner { title: status.problem; text: status.problem-text; }
+            if status.needs-password: VerticalLayout {
+                spacing: 14px;
+                new-password := Field { label: "New password"; password: true; accepted => { save-password(self.text); self.text = ""; } }
+                HorizontalLayout { alignment: start; Btn { text: "Save and log in"; primary: true; clicked => { save-password(new-password.text); new-password.text = ""; } } }
+            }
+            if !status.needs-password: VerticalLayout {
+                spacing: 6px;
+                Text { text: status.big; color: white; font-size: 76px; font-weight: 300; letter-spacing: -1.5px; accessible-role: text; accessible-label: status.big + " " + status.caption; }
+                Note { text: status.caption; }
+            }
+            if status.left >= 0 && !status.needs-password: Rectangle {
+                height: 12px;
+                border-radius: 6px;
+                background: Theme.raised;
+                Rectangle { x: 0; width: max(12px, parent.width * status.left); border-radius: 6px; background: Theme.rose; }
+            }
+            Panel {
+                Row { label: "Internet"; value: status.internet; }
+                Row { label: "Portal"; value: status.portal; }
+                Row { label: "Automatic login"; value: status.paused ? "Paused" : status.running ? "Running" : "Not running"; last: true; }
+            }
+            if !status.needs-password: HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                if !status.running: Btn { text: "Start automatic login"; primary: true; clicked => { start-watcher(); } }
+                if status.running && !status.paused: Btn { text: "Log in now"; primary: true; clicked => { login-now(); } }
+                if status.running: Btn { text: status.paused ? "Resume" : "Pause"; primary: status.paused; clicked => { set-paused(!status.paused); } }
+            }
+            if error != "": Banner { text: error; }
+        }
+
+        if tab == Tab.networks: Page {
+            Title { text: "Networks"; }
+            Note { text: "One profile for each Fortinet login page."; }
+            if error != "": Banner { text: error; }
+            if networks.length > 0: Panel {
+                for n[i] in networks: Row {
+                    label: n.name;
+                    note: n.portal;
+                    last: i == networks.length - 1;
+                    Btn { text: "Edit"; accessible-label: "Edit " + n.name; clicked => { edit-network(n.name); } }
+                    VerticalLayout { alignment: center; Switch { label: n.name; checked: n.enabled; toggled(on) => { toggle-network(n.name, on); } } }
+                }
+            }
+            HorizontalLayout { alignment: start; Btn { text: "Add a network"; primary: true; clicked => { add-network(); } } }
+        }
+
+        if tab == Tab.edit: Page {
+            Title { text: network.original; }
+            if error != "": Banner { text: error; }
+            Field { label: "Name"; text <=> network.name; }
+            Field { label: "Portal address"; text <=> network.portal; }
+            Field { label: "Username"; text <=> network.username; }
+            Note { text: "Changing the address or username means entering the password again."; font-size: 13.5px; }
+            Field { label: "New password (leave empty to keep the saved one)"; password: true; text <=> password; }
+            Field { label: "Session length in minutes"; text <=> network.session; }
+            HorizontalLayout { alignment: start; Btn { text: advanced ? "Hide advanced settings" : "Show advanced settings"; clicked => { advanced = !advanced; } } }
+            if advanced: VerticalLayout {
+                spacing: 16px;
+                Field { label: "Login path"; text <=> network.login-path; }
+                Field { label: "Minutes between keepalives (0 turns them off)"; text <=> network.keepalive; }
+                Field { label: "Approved certificate fingerprint"; hint: "Checked by your system"; text <=> network.certificate; }
+                Field { label: "Network adapter"; hint: "Automatic"; text <=> network.adapter; }
+                Field { label: "Username field name"; hint: "Read from the page"; text <=> network.user-field; }
+                Field { label: "Password field name"; hint: "Read from the page"; text <=> network.password-field; }
+                Field { label: "Extra form fields"; hint: "zone=b; mode=191"; text <=> network.extra; }
+                Panel {
+                    Row {
+                        label: "Allow an unencrypted portal";
+                        note: "Others on the network could read your password.";
+                        last: true;
+                        Switch { label: "Allow an unencrypted portal"; checked: network.allow-http; toggled(on) => { network.allow-http = on; } }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                Btn { text: "Save"; primary: true; clicked => { save-network(); } }
+                Btn { text: "Cancel"; clicked => { open-tab(Tab.networks); } }
+                Btn { text: "Remove network"; clicked => { remove-network(network.original); } }
+            }
+        }
+
+        if tab == Tab.settings: Page {
+            Title { text: "Settings"; }
+            if error != "": Banner { text: error; }
+            Field { label: "Check website"; text <=> settings.check-url; }
+            Field { label: "Seconds between checks"; text <=> settings.check-seconds; }
+            Field { label: "Rejected logins before stopping"; text <=> settings.rejected; }
+            Panel {
+                Row { label: "Notifications"; Switch { label: "Notifications"; checked: settings.notifications; toggled(on) => { settings.notifications = on; } } }
+                Row { label: "Start when I sign in"; note: "Changes at once."; last: true; Switch { label: "Start when I sign in"; checked: autostart; toggled(on) => { set-autostart(on); } } }
+            }
+            HorizontalLayout { alignment: start; Btn { text: advanced ? "Hide advanced settings" : "Show advanced settings"; clicked => { advanced = !advanced; } } }
+            if advanced: VerticalLayout {
+                spacing: 16px;
+                Field { label: "Expected status code"; text <=> settings.check-status; }
+                Field { label: "Text the page must contain"; hint: "Not checked"; text <=> settings.check-text; }
+                Field { label: "Seconds between checks near expiry"; text <=> settings.near-seconds; }
+                Field { label: "Request timeout in seconds"; text <=> settings.timeout; }
+                Field { label: "Waits after network errors, in seconds"; text <=> settings.retry; }
+                Field { label: "Unknown pages before stopping"; text <=> settings.unexpected; }
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                Btn { text: "Save"; primary: true; clicked => { save-settings(); } }
+                Btn { text: "Restore defaults"; clicked => { default-settings(); } }
+                if saved != "": Text { text: saved; color: Theme.soft; vertical-alignment: center; font-size: 15px; }
+            }
+        }
+
+        if tab == Tab.log: Page {
+            Title { text: "Log"; }
+            if log.length == 0: Note { text: "Nothing yet."; }
+            if log.length > 0: Panel {
+                for l[i] in log: Row { label: l.text; note: l.when; last: i == log.length - 1; }
+            }
+        }
+
+        if tab == Tab.setup: Page {
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: 560px; // the window is never narrower than 640px
+                    spacing: 16px;
+
+                    if step == Step.find: VerticalLayout {
+                        spacing: 16px;
+                        Title { text: "Connect your network"; }
+                        Note { text: "Join the Wi-Fi first. Works with any standard FortiGate login page."; }
+                        if error != "": Banner { text: error; }
+                        HorizontalLayout { alignment: start; Btn { text: "Detect my portal"; primary: true; clicked => { detect(); } } }
+                        Panel {
+                            Row { label: "BITS Pilani"; note: "Ready-made preset"; last: true; Btn { text: "Use"; accessible-label: "Use BITS Pilani"; clicked => { use-preset(); } } }
+                        }
+                        Field { label: "Or type the portal address"; hint: "https://fw.example.edu:1003"; text <=> address; accepted => { use-address(address); } }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            Btn { text: "Use this address"; enabled: address != ""; clicked => { use-address(address); } }
+                            if networks.length > 0: Btn { text: "Cancel"; clicked => { cancel-setup(); } }
+                        }
+                    }
+
+                    if step == Step.busy: VerticalLayout {
+                        spacing: 30px;
+                        Title { text: busy-text; }
+                        Busy { }
+                    }
+
+                    if step == Step.confirm: VerticalLayout {
+                        spacing: 16px;
+                        Title { text: "Is this your portal?"; }
+                        Note { text: "Your password will only be sent to this address."; }
+                        Panel {
+                            Row { label: "Address"; value: found.address; }
+                            Row { label: "Certificate"; value: found.certificate; last: found.fingerprint == ""; }
+                            if found.fingerprint != "": Row { label: "Fingerprint"; note: found.fingerprint; last: true; }
+                        }
+                        if found.warning != "": Banner { text: found.warning; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            Btn { text: found.warning != "" ? "Use it anyway" : "Yes, use this portal"; primary: true; clicked => { approve(); } }
+                            Btn { text: "Not mine"; clicked => { step = Step.find; } }
+                        }
+                    }
+
+                    if step == Step.sign-in: VerticalLayout {
+                        spacing: 16px;
+                        Title { text: "Sign in details"; }
+                        Note { text: "Your password is kept in your system's password store."; }
+                        if error != "": Banner { text: error; }
+                        Field { label: "Network name"; text <=> found.name; }
+                        Field { label: "Username"; text <=> username; }
+                        Field { label: "Password"; password: true; text <=> password; accepted => { test-login(); } }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 10px;
+                            Btn { text: can-skip ? "Try again" : "Test login"; primary: true; enabled: username != "" && password != "" && found.name != ""; clicked => { test-login(); } }
+                            if can-skip: Btn { text: "Save without testing"; clicked => { skip-test(); } }
+                            Btn { text: "Cancel"; clicked => { cancel-setup(); } }
+                        }
+                    }
+
+                    if step == Step.done: VerticalLayout {
+                        spacing: 16px;
+                        Title { text: done-title; }
+                        Note { text: done-text; }
+                        if error != "": Banner { text: error; }
+                        Panel {
+                            Row { label: "Start when I sign in"; note: "Runs quietly in the background"; last: true; Switch { label: "Start when I sign in"; checked: autostart; toggled(on) => { autostart = on; } } }
+                        }
+                        HorizontalLayout { alignment: start; Btn { text: "Finish"; primary: true; clicked => { finish(); } } }
+                    }
+                }
+            }
+        }
+    }
+}

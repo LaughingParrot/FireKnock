@@ -1,11 +1,12 @@
-//! Files in the user's app folder.
-use fortinet_core::config::Config;
+//! Files in the user's app folder. The window and the watcher talk through them.
+use crate::config::Config;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[derive(Debug, Clone)]
 pub struct Store {
     pub dir: PathBuf,
 }
@@ -18,6 +19,15 @@ pub struct State {
     pub profile: Option<String>,
     pub logged_in_at: Option<u64>,
     pub expires_at: Option<u64>,
+}
+
+/// Such as `3 h 12 min`.
+pub fn duration(seconds: u64) -> String {
+    match (seconds / 3600, seconds / 60 % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
 }
 
 pub fn now() -> u64 {
@@ -71,6 +81,42 @@ impl Store {
 
     pub fn take_login_request(&self) -> bool {
         fs::remove_file(self.dir.join("login-now")).is_ok()
+    }
+
+    /// While paused, the watcher neither checks nor logs in.
+    pub fn set_paused(&self, paused: bool) -> Result<(), String> {
+        let path = self.dir.join("paused");
+        if paused {
+            return replace(&path, "");
+        }
+        match fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn paused(&self) -> bool {
+        self.dir.join("paused").exists()
+    }
+
+    /// Asks a running watcher to end.
+    pub fn request_stop(&self) -> Result<(), String> {
+        replace(&self.dir.join("stop"), "")
+    }
+
+    pub fn take_stop_request(&self) -> bool {
+        fs::remove_file(self.dir.join("stop")).is_ok()
+    }
+
+    /// The lock is free only when no watcher is running.
+    pub fn watcher_running(&self) -> bool {
+        matches!(self.lock(), Ok(None))
+    }
+
+    /// The last lines of the log, newest first, each with its time.
+    pub fn recent_log(&self, count: usize) -> Vec<(u64, String)> {
+        let text = fs::read_to_string(self.dir.join("watcher.log")).unwrap_or_default();
+        text.lines().rev().take(count).filter_map(|l| l.split_once(' ').and_then(|(t, m)| Some((t.parse().ok()?, m.to_string())))).collect()
     }
 
     /// Held for as long as the watcher runs. `None` if another copy holds it.

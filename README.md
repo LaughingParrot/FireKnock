@@ -4,9 +4,10 @@ Logs you back in to Wi-Fi that uses a FortiGate login page, without a browser.
 Built in Rust, for any standard FortiGate portal. BITS Pilani is a ready-made
 preset.
 
-> **In development.** The command-line watcher works against a simulated portal.
-> It hasn't been tested on a real FortiGate yet. The window, VPN handling,
-> installers and Android app are still to come. See the
+> **In development.** The window and the background watcher work on Windows
+> against a simulated portal. They haven't been tested on a real FortiGate, on
+> macOS or on Linux yet. VPN handling, installers and the Android app are still
+> to come. See the
 > [design](docs/superpowers/specs/2026-12-23-rust-fortinet-login-design.md).
 
 ## Try it
@@ -16,6 +17,19 @@ C++ build tools.
 
 ```
 cargo build --release
+```
+
+Join the Wi-Fi, then open `fortinet-ui` in `target/release`. It finds the portal,
+tests your login and keeps you logged in, even after you close the window.
+
+The app is two programs, which must stay in the same folder:
+
+- `fortinet-ui` is the window. Open it to change settings or see what happened.
+- `fortinet-watcher` runs in the background and does the logging in.
+
+### Without the window
+
+```
 cd target/release
 ./fortinet-watcher add bits <username>
 ./fortinet-watcher set-password "BITS Pilani"
@@ -45,7 +59,7 @@ names of your network adapters.
 - Certificates are always checked. You can approve one specific certificate, but
   you can't turn the check off.
 - The app contacts only your portal, DNS and the check website, which you can
-  change in `config.toml`. It has no analytics.
+  change in the settings. It has no analytics.
 
 ## Development
 
