@@ -1,0 +1,195 @@
+//! Network adapters, and sending requests through a chosen one.
+use socket2::{Domain, Protocol, Socket, Type};
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Adapter {
+    pub index: u32,
+    pub name: String,
+    /// The name people see, such as `Wi-Fi`.
+    pub label: String,
+    /// A real network card, not a VPN or virtual adapter.
+    pub physical: bool,
+    pub gateway: bool,
+    pub ipv4: Vec<Ipv4Addr>,
+    pub dns: Vec<IpAddr>,
+}
+
+/// Adapters that are connected, leaving out loopback.
+pub fn adapters() -> Vec<Adapter> {
+    netdev::get_interfaces()
+        .into_iter()
+        .filter(|i| i.is_oper_up() && !i.is_loopback())
+        .map(|i| Adapter {
+            index: i.index,
+            physical: i.is_physical() && !i.is_tun(),
+            gateway: i.gateway.as_ref().is_some_and(|g| !g.ipv4.is_empty()),
+            ipv4: i.ipv4.iter().map(|n| n.addr()).collect(),
+            label: i.friendly_name.clone().unwrap_or_else(|| i.name.clone()),
+            dns: i.dns_servers,
+            name: i.name,
+        })
+        .collect()
+}
+
+/// The adapter that leads to the portal: the named one, or a physical one with a gateway.
+pub fn physical_adapter(name: Option<&str>) -> Option<Adapter> {
+    adapters().into_iter().find(|a| match name {
+        Some(n) => a.label.eq_ignore_ascii_case(n) || a.name.eq_ignore_ascii_case(n),
+        None => a.physical && a.gateway,
+    })
+}
+
+/// Makes a socket use one adapter, whatever routes a VPN has set.
+fn bind_to(socket: &Socket, adapter: &Adapter, v4: bool) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Networking::WinSock::{IP_UNICAST_IF, IPPROTO_IP, IPPROTO_IPV6, IPV6_UNICAST_IF, SOCKET_ERROR, setsockopt};
+        // IPv4 wants the index in network byte order, IPv6 in host order.
+        let (level, option, value) = if v4 { (IPPROTO_IP, IP_UNICAST_IF, adapter.index.to_be()) } else { (IPPROTO_IPV6, IPV6_UNICAST_IF, adapter.index) };
+        // SAFETY: the socket is open, and the pointer and length describe `value`.
+        let result = unsafe { setsockopt(socket.as_raw_socket() as _, level, option, (&raw const value).cast(), 4) };
+        if result == SOCKET_ERROR { Err(io::Error::last_os_error()) } else { Ok(()) }
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let _ = v4;
+        socket.bind_device(Some(adapter.name.as_bytes()))
+    }
+    #[cfg(target_vendor = "apple")]
+    {
+        let index = std::num::NonZeroU32::new(adapter.index);
+        if v4 { socket.bind_device_by_index_v4(index) } else { socket.bind_device_by_index_v6(index) }
+    }
+}
+
+pub(crate) fn connect(addr: SocketAddr, adapter: Option<&Adapter>, timeout: Duration) -> io::Result<std::net::TcpStream> {
+    let socket = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
+    if let Some(a) = adapter {
+        bind_to(&socket, a, addr.is_ipv4())?;
+    }
+    socket.connect_timeout(&addr.into(), timeout)?;
+    Ok(socket.into())
+}
+
+/// Finds a host's addresses. With an adapter, asks that adapter's own DNS server,
+/// because a VPN's DNS may be unreachable while the firewall blocks it.
+pub fn resolve(host: &str, adapter: Option<&Adapter>, timeout: Duration) -> io::Result<Vec<IpAddr>> {
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse() {
+        return Ok(vec![ip]);
+    }
+    let Some(adapter) = adapter else {
+        return Ok((host, 0).to_socket_addrs()?.map(|a| a.ip()).collect());
+    };
+    let mut last = io::Error::new(io::ErrorKind::NotFound, "this adapter has no IPv4 DNS server");
+    for server in adapter.dns.iter().filter(|d| d.is_ipv4()).take(2) {
+        match query(host, SocketAddr::new(*server, 53), adapter, timeout / 2) {
+            Ok(found) if !found.is_empty() => return Ok(found),
+            Ok(_) => last = io::Error::new(io::ErrorKind::NotFound, "host name not found"),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+fn query(host: &str, server: SocketAddr, adapter: &Adapter, timeout: Duration) -> io::Result<Vec<IpAddr>> {
+    let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+    bind_to(&socket, adapter, true)?;
+    let socket: UdpSocket = socket.into();
+    socket.connect(server)?;
+    let id = random_id();
+    socket.send(&question(host, id)?)?;
+    let until = Instant::now() + timeout;
+    let mut buffer = [0u8; 1500];
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        socket.set_read_timeout(Some(left))?;
+        let size = socket.recv(&mut buffer)?;
+        if let Some(found) = answers(&buffer[..size], id) {
+            return Ok(found);
+        }
+    }
+}
+
+/// The standard library seeds each `RandomState` from the system's random source.
+fn random_id() -> u16 {
+    use std::hash::{BuildHasher, Hasher};
+    std::hash::RandomState::new().build_hasher().finish() as u16
+}
+
+fn question(host: &str, id: u16) -> io::Result<Vec<u8>> {
+    let mut out = id.to_be_bytes().to_vec();
+    out.extend([1, 0, 0, 1, 0, 0, 0, 0, 0, 0]); // ask for recursion, one question
+    for part in host.trim_end_matches('.').split('.') {
+        if part.is_empty() || part.len() > 63 {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid host name"));
+        }
+        out.push(part.len() as u8);
+        out.extend(part.as_bytes());
+    }
+    out.extend([0, 0, 1, 0, 1]); // end of name, type A, class IN
+    Ok(out)
+}
+
+/// IPv4 answers in a DNS reply. `None` if this isn't the reply to our question.
+fn answers(p: &[u8], id: u16) -> Option<Vec<IpAddr>> {
+    let u16_at = |i: usize| Some(u16::from_be_bytes([*p.get(i)?, *p.get(i + 1)?]));
+    if u16_at(0)? != id || p.get(2)? & 0x80 == 0 {
+        return None;
+    }
+    let skip_name = |mut i: usize| loop {
+        match *p.get(i)? {
+            0 => return Some(i + 1),
+            n if n >= 0xC0 => return Some(i + 2),
+            n => i += n as usize + 1,
+        }
+    };
+    let mut at = 12;
+    for _ in 0..u16_at(4)? {
+        at = skip_name(at)? + 4;
+    }
+    let mut found = Vec::new();
+    for _ in 0..u16_at(6)? {
+        // A cut-off reply still gives the answers read so far.
+        let Some(i) = skip_name(at) else { break };
+        let (Some(kind), Some(len)) = (u16_at(i), u16_at(i + 8)) else { break };
+        if kind == 1
+            && let Some(&[a, b, c, d]) = p.get(i + 10..i + 14)
+        {
+            found.push(Ipv4Addr::new(a, b, c, d).into());
+        }
+        at = i + 10 + len as usize;
+    }
+    Some(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_dns_replies() {
+        let mut reply = question("fw.example.edu", 7).unwrap();
+        reply[2] = 0x81;
+        reply[7] = 2;
+        reply.extend([0xC0, 12, 0, 5, 0, 1, 0, 0, 0, 9, 0, 2, 0xC0, 12]); // an alias first
+        reply.extend([0xC0, 12, 0, 1, 0, 1, 0, 0, 0, 9, 0, 4, 172, 24, 3, 254]);
+        assert_eq!(answers(&reply, 7), Some(vec![IpAddr::from([172, 24, 3, 254])]));
+        assert_eq!(answers(&reply, 8), None, "a reply to someone else's question");
+        for cut in 0..reply.len() {
+            let _ = answers(&reply[..cut], 7); // must not panic
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_host_names() {
+        assert!(question("a..b", 1).is_err());
+        assert!(question(&"a".repeat(64), 1).is_err());
+    }
+}

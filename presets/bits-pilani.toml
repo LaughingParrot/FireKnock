@@ -1,0 +1,6 @@
+# Fill in your username, then add this to your config.
+name = "BITS Pilani"
+portal = "https://fw.bits-pilani.ac.in:8090"
+username = ""
+login_path = "/login?"
+session_minutes = 240

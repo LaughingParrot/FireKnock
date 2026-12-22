@@ -1,0 +1,26 @@
+[package]
+name = "fortinet-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+httparse = "1.10.1"
+keyring = "4.2.0"
+netdev = "0.48.1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-platform-verifier = "0.7.1"
+serde = { version = "1.0.230", features = ["derive"] }
+sha2 = "0.11.3"
+socket2 = "0.6.7"
+toml = "1.2.3"
+url = "2.5.9"
+
+[dev-dependencies]
+rcgen = "0.14.12"
+tempfile = "3.27.0"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Networking_WinSock"] }

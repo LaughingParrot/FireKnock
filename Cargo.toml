@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/watcher"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "CC-BY-4.0"
+repository = "https://github.com/LaughingParrot/fortinet-auto-wifi-login"
+publish = false
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

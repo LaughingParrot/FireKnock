@@ -1,0 +1,102 @@
+//! Files in the user's app folder.
+use fortinet_core::config::Config;
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub struct Store {
+    pub dir: PathBuf,
+}
+
+/// What the window shows. Written by the watcher only.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    pub status: String,
+    pub detail: String,
+    pub profile: Option<String>,
+    pub logged_in_at: Option<u64>,
+    pub expires_at: Option<u64>,
+}
+
+pub fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+impl Store {
+    /// `FORTINET_AUTO_LOGIN_DIR` overrides the folder, which tests rely on.
+    pub fn open() -> Result<Self, String> {
+        let dir = match std::env::var_os("FORTINET_AUTO_LOGIN_DIR") {
+            Some(d) => d.into(),
+            None => directories::ProjectDirs::from("", "", "fortinet-auto-login").ok_or("can't find your settings folder")?.config_local_dir().to_path_buf(),
+        };
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(Self { dir })
+    }
+
+    pub fn config_path(&self) -> PathBuf {
+        self.dir.join("config.toml")
+    }
+
+    pub fn config(&self) -> Result<Config, String> {
+        match fs::read_to_string(self.config_path()) {
+            Ok(text) => Config::parse(&text).map_err(|e| format!("{}: {e}", self.config_path().display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(e) => Err(format!("{}: {e}", self.config_path().display())),
+        }
+    }
+
+    pub fn save_config(&self, config: &Config) -> Result<(), String> {
+        config.validate()?;
+        replace(&self.config_path(), &config.to_text())
+    }
+
+    pub fn config_changed_at(&self) -> Option<SystemTime> {
+        fs::metadata(self.config_path()).and_then(|m| m.modified()).ok()
+    }
+
+    pub fn state(&self) -> Option<State> {
+        serde_json::from_str(&fs::read_to_string(self.dir.join("state.json")).ok()?).ok()
+    }
+
+    pub fn save_state(&self, state: &State) -> Result<(), String> {
+        replace(&self.dir.join("state.json"), &serde_json::to_string_pretty(state).map_err(|e| e.to_string())?)
+    }
+
+    /// Asks a running watcher to log in now.
+    pub fn request_login(&self) -> Result<(), String> {
+        replace(&self.dir.join("login-now"), "")
+    }
+
+    pub fn take_login_request(&self) -> bool {
+        fs::remove_file(self.dir.join("login-now")).is_ok()
+    }
+
+    /// Held for as long as the watcher runs. `None` if another copy holds it.
+    pub fn lock(&self) -> Result<Option<File>, String> {
+        let file = OpenOptions::new().create(true).truncate(false).write(true).open(self.dir.join("watcher.lock")).map_err(|e| e.to_string())?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(e.to_string()),
+        }
+    }
+
+    /// Adds a line to the log, keeping one older file so it can't grow forever.
+    pub fn log(&self, line: &str) {
+        let path = self.dir.join("watcher.log");
+        if fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024) {
+            let _ = fs::rename(&path, self.dir.join("watcher.old.log"));
+        }
+        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{} {line}", now());
+        }
+    }
+}
+
+/// Swaps in a complete new file, so a reader never sees half of one.
+fn replace(path: &Path, text: &str) -> Result<(), String> {
+    let part = path.with_extension("part");
+    fs::write(&part, text).and_then(|()| fs::rename(&part, path)).map_err(|e| format!("{}: {e}", path.display()))
+}

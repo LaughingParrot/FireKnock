@@ -1,0 +1,339 @@
+# General Fortinet auto-login in Rust + Slint: design
+
+Date: 2026-12-23. Status: approved 2026-12-23. In development.
+
+## Intent
+
+FortiGate captive portals log people out every few hours. This app logs them
+back in automatically, without a browser.
+
+The existing Python version drives hidden Edge through Selenium, runs only on
+Windows and is written around BITS Pilani. The new version is small, runs on
+Windows, macOS, Linux and Android, and works with any standard FortiGate portal.
+
+## Goals
+
+- Log in with plain HTTP(S) requests. No browser, WebView or web driver.
+- Let the user change every setting. No site is hardcoded in the login logic.
+- Keep the always-running part small.
+- Work alongside a VPN where the VPN permits it, and say so clearly where it
+  doesn't.
+- Protect the password, even on hostile or misconfigured networks.
+
+## Non-goals
+
+- Portals that aren't FortiGate.
+- Fortinet logins that hand over to another system: SAML/SSO, multi-factor
+  prompts, social login, or an external portal server. Detect and report these.
+- iPhone and iPad.
+- Joining Wi-Fi networks. The operating system does that.
+- Bypassing a VPN kill switch, or pausing a VPN automatically.
+
+It has failed, even if login works, if it sends a password to a portal the user
+didn't approve, locks an account through repeated attempts, or uses noticeable
+data or memory.
+
+## Approaches
+
+| Approach | Trade-off |
+|---|---|
+| **Small background watcher + separate window (chosen)** | Same behaviour on every system and quick reconnects; one small process always runs |
+| Scheduled runs that exit | Nothing stays running, but needs three different schedulers and reacts slowly on macOS and Linux |
+| One app containing both watcher and window | Simpler to package, but keeps GUI code loaded all the time |
+
+## Decided by the project owner
+
+- Rust and Slint, with no browser.
+- Windows, macOS, Linux and Android support.
+- General: check website, portal and all other settings are changeable. The only
+  fixed assumption is that the portal is Fortinet's.
+- Direct checks go to the portal itself.
+- With a kill switch, ask for an exception; without one, stop for that VPN and
+  tell the user.
+
+Everything else here is a proposal that approval of this document accepts.
+
+## Programs
+
+| Program | Runs | Does |
+|---|---|---|
+| `fortinet-watcher` | From sign-in, one copy per user | Checks, login, notifications, password storage. No Slint |
+| `fortinet-ui` | When opened, or when the user must act | Setup, settings, status |
+
+They share a library crate holding settings, portal parsing and the login flow.
+The project lives at the repository root. The Python version was removed at the
+owner's request and remains in git history.
+
+The two programs communicate through files in the per-user app folder:
+
+- `config.toml`: written by the window, reloaded by the watcher when it changes.
+- `state.json`: written by the watcher and shown by the window.
+- A command file for "Log in now" and "Pause".
+
+Files are replaced atomically. Only the watcher program touches the credential
+store. The window passes it a new password through standard input, never as a
+command-line argument.
+
+## Profiles
+
+A profile describes one Fortinet network. Users can have several, and can
+import or export them without passwords. BITS Pilani ships as a preset file,
+not as code.
+
+### Settings per profile
+
+| Setting | Default |
+|---|---|
+| Name, enabled | none, on |
+| Portal address (scheme, host, port) | Detected or typed |
+| Direct login path | `/login?` |
+| Username | none |
+| Username and password field names | Read from the form |
+| Extra form fields | none |
+| Certificate rule | Verify normally |
+| Allow unencrypted HTTP portal | off |
+| Expected session length | 240 minutes |
+| Send keepalives while online, and how often | off, 5 minutes |
+| Limit to Wi-Fi names | none |
+| Network adapter | Automatic |
+
+### General settings
+
+| Setting | Default |
+|---|---|
+| Check website | `http://connectivitycheck.gstatic.com/generate_204` |
+| Expected status and optional expected text | `204`, none |
+| Check interval | 60 seconds |
+| Interval near expected expiry | 5 seconds, from 1 minute before to 2 minutes after |
+| Direct access check interval, while a VPN is connected | 5 minutes |
+| Allow the check website to be contacted directly, outside a VPN | on |
+| Request timeout | 10 seconds |
+| Retry waits | 2, 4, 8, 16, then 30 seconds |
+| Rejected logins before stopping | 1 |
+| Notifications | on |
+| Start at sign-in | Asked during setup |
+| Log level | Normal |
+
+The window shows common settings first and the rest under "Advanced". Each has
+a reset button. Invalid values are explained and never replace a working
+configuration. The check website must use `http://`, because a firewall can't
+redirect an HTTPS check cleanly.
+
+## Reading the portal
+
+1. Request the check website without following redirects. The expected answer
+   means the user is online.
+2. Otherwise, search the `Location` header and page body for a link containing
+   `/fgtauth?<token>`.
+3. Match the link's scheme, host and port to an enabled profile. **If none
+   match, send nothing.** Offer to create a profile instead.
+4. Open the link and keep its cookies. Read the form: destination, hidden
+   fields (including `magic` and `4Tredir`), and the username and password
+   field names. Profile settings override what was read.
+5. Submit the form. Its destination must be the same approved portal.
+6. A `keepalive?<token>` link in the reply means success. Open it, because this
+   may be what activates the session.
+7. Repeat the online check to confirm.
+
+If step 1 gives no useful answer, open the profile's direct login path and
+continue from step 4. A page without a `magic` field and a password field is
+not treated as a FortiGate login.
+
+### Results
+
+| Result | How it's recognised | Action |
+|---|---|---|
+| Success | Keepalive link, then online | Record the time and notify |
+| Rejected | Login form or failure text returned | Stop, notify and open the window. Resume when the password is changed or the user presses "Log in now" |
+| Unsupported | Hands over to another system | Stop and explain |
+| Unexpected page | Anything else | Retry with waits; after 5 failures, stop until the network changes |
+| Network error | Timeout or connection failure | Retry with waits. Never ask for the password |
+
+## Setup
+
+1. "Detect my portal" runs steps 1 and 2, or the user picks a preset or types
+   an address.
+2. The window shows the exact address and certificate details to approve.
+3. The user enters a username and password, then "Test login".
+4. The user chooses whether to start at sign-in.
+
+## Window
+
+```
++-- Fortinet Auto Login ---------------------------+
+| BITS Pilani                          [ Enabled ] |
+| Online - logged in 1 h 12 min ago                |
+| Next login expected in about 2 h 48 min          |
+| Direct Wi-Fi access: Available                   |
+|                                                  |
+| [ Log in now ]  [ Pause ]                        |
+|--------------------------------------------------|
+| Networks | Settings | Log                        |
++--------------------------------------------------+
+```
+
+The window can be closed at any time without stopping the watcher.
+
+## Security and privacy
+
+- A password belongs to one portal address. Changing the scheme, host or port
+  requires entering it again, so an edited or imported profile can't redirect it.
+- Certificates are verified by default. Many FortiGates use self-signed ones,
+  so the user can approve one specific certificate by fingerprint. If it later
+  changes, login stops until they approve the new one. There is no "ignore all
+  certificate errors" option.
+- HTTP portals need explicit opt-in, with a warning that others on the network
+  can read the password.
+- Passwords go in Windows Credential Manager, macOS Keychain or Linux Secret
+  Service. If none is available, explain it and offer a user-only file as an
+  explicit choice. Never fall back silently.
+- Logs and diagnostics remove passwords, usernames, tokens and cookies.
+- No analytics. Requests go only to the check website, the approved portal and
+  DNS.
+
+## VPN behaviour
+
+Portal requests are attached to the physical network adapter, which overrides
+VPN routes. This is done through `IP_UNICAST_IF` on Windows, `IP_BOUND_IF` on
+macOS and `SO_BINDTODEVICE` on Linux. Only the app's own requests are affected.
+
+- Look up the portal through that adapter's DNS server. If that fails, use the
+  address saved from the last successful login. The certificate is still
+  checked against the portal's host name.
+- While a VPN is connected, periodically open and close a connection to the
+  portal, sending no page request.
+- Report direct access as Available, Blocked or Unknown. Blocked needs evidence:
+  the internet works normally but direct access fails, or the system returns
+  "access denied". The message says "your VPN or firewall appears to be
+  blocking this", since the cause can't be proven.
+- When a session has expired, try the direct login path first. Contact the
+  check website directly only if that fails and the setting allows it.
+
+### When a kill switch is detected
+
+Decided by the project owner: warn, ask for an exception, continue if it is
+added, otherwise stop for that VPN and say so.
+
+1. **Confirm.** Repeat the check twice, a few seconds apart, so one lost
+   connection doesn't raise a warning.
+2. **Warn and ask.** Notify the user and open the window once, showing the VPN's
+   name, the portal's host, IP address and port to copy, and two buttons:
+   "I've added it, check again" and "Don't use with this VPN".
+3. **Exception works.** When the portal becomes reachable, mark this VPN as
+   Allowed, notify the user and carry on. Accept either the direct or the normal
+   route, because VPNs implement exceptions differently.
+4. **No exception.** If the user declines, or the session expires while still
+   blocked, mark this VPN as Not supported, stop login attempts and notify once:
+   "Automatic login won't work while <VPN> is connected."
+
+| VPN state | Login attempts | Portal check |
+|---|---|---|
+| Allowed | Yes | Every 5 minutes |
+| Waiting for exception | No | Every 60 seconds for 10 minutes, then every 5 minutes |
+| Not supported | No | Every 5 minutes, silently |
+
+- Not supported is not permanent. If a later check succeeds, the app returns to
+  Allowed and notifies the user, with no need to press anything.
+- If an Allowed VPN becomes blocked again, start again from step 1.
+- The state is saved per VPN and profile, so other VPNs aren't affected and the
+  same warning isn't repeated on each connection. The window lists known VPNs
+  and can reset them.
+- Disconnecting the VPN resumes normal operation immediately.
+- VPNs are recognised by adapter name and type. If one can't be identified, show
+  "Unknown VPN" and keep its state only until it disconnects.
+- Reaching the portal shows the exception works for the portal, not that login
+  will succeed. If the login page doesn't provide the token directly, ask the
+  user to add the check website to the exception too.
+
+## Resource use
+
+- One main thread and no async runtime.
+- Look at local adapter information every 2 seconds, which sends no traffic, to
+  notice network, VPN and command changes.
+- Send no checks when there is no network. Where no enabled profile's portal is
+  reachable, don't check again until the network changes. If a VPN makes this
+  unclear, use the normal interval.
+- Estimated data at default settings: about 1.4 MB a day for normal checks, plus
+  0.3 MB for direct checks while a VPN is connected. Measure both.
+- Measure memory, CPU and file size on release builds, and compare them with
+  Kawaii-Wify.
+
+## Start at sign-in
+
+Per user, without administrator rights: the `Run` registry key on Windows, a
+LaunchAgent on macOS, and a systemd user service on Linux, with XDG autostart
+where systemd is unavailable. Turning the setting off removes the entry.
+
+If the old "Fortinet Auto Login" scheduled task exists, tell the user that both
+versions would run, and explain how to remove it. Don't remove it for them.
+
+## Android
+
+The settings, portal and login code is shared. Slint draws the screens. A small
+Kotlin part connects to Android's own services.
+
+- **Background:** a foreground service with a visible notification. Avoid the
+  `dataSync` type, which Android 15 limits to 6 hours a day and won't start after
+  a restart. Choose and test a suitable type before building the rest.
+- **Noticing expiry:** rely mainly on Android's captive portal alerts, plus one
+  check near the expected expiry, instead of checking every 60 seconds.
+- **Wi-Fi requests:** attach them to the Wi-Fi network, because Android may switch
+  to mobile data while the portal is waiting.
+- **VPN:** apps normally can't step outside a VPN unless it permits that. Ask the
+  user to leave this app out of the VPN, and accept that as the exception. The
+  "Block connections without VPN" setting may still prevent login.
+- **Password:** encrypted with a key from Android Keystore.
+- **Permissions:** notifications, and local network access when targeting Android
+  17 or later. Explain each one before asking.
+- **Battery savers:** some phones close background apps. Detect this where
+  possible and explain which setting to change.
+
+The two-program split applies to desktop only. On Android, the service and the
+screens are parts of one app.
+
+## Diagnostics
+
+`fortinet-watcher diagnose` saves a cleaned report: adapters, DNS results, TLS
+version, certificate, redirects and page structure. It doesn't log in unless
+asked.
+
+## Testing
+
+- Parser tests with FortiGate pages, including variations in fields and links.
+- A fake portal covering redirect and script-based interception, success,
+  rejection, already online, timeouts, a changed certificate, an unapproved host
+  and a form pointing elsewhere.
+- Kill-switch state tests: warning, exception added at once, exception added
+  later, declined, blocked again, VPN disconnected and a second VPN.
+- Tests that no password leaves for an unapproved address and none reaches logs.
+- Automated builds and tests on Windows, macOS and Linux.
+- Manual tests: WARP connected, with and without its exceptions, and a real
+  expired session at BITS. Other FortiGate sites need volunteers; until then,
+  the README must say only BITS has been tested.
+
+## Risks
+
+- **Old TLS.** The Python `requests` attempt failed for an unknown reason. Some
+  FortiGates may need TLS options that `rustls` doesn't support. Build
+  `diagnose` first and run it on campus before settling on the TLS library.
+- **Custom pages.** Administrators can redesign the portal page. Reading the
+  form and allowing overrides should cover most of them, but not all.
+- **Licences.** The project uses CC BY 4.0, chosen by the owner. Creative Commons
+  advises against its licences for software. Check that Slint's royalty-free
+  terms and attribution suit it, on desktop and Android, before the first release.
+
+## Left to the builder
+
+HTTP, TLS, notification and credential libraries; file and module layout; exact
+window styling. The HTTP choice must support adapter binding, connecting to a
+saved address while verifying the host name, and approving one certificate.
+
+## Build order
+
+1. Portal parsing, fake portal and `diagnose`, then a check on campus.
+2. Login flow, profiles, password storage and the watcher.
+3. VPN handling.
+4. Slint window and setup.
+5. Start at sign-in, packaging and measurements on all three desktop systems.
+6. Android app, reusing the tested login code, with battery measurements on a
+   real phone.
