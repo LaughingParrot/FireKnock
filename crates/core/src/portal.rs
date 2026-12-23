@@ -34,14 +34,13 @@ pub fn find_link(text: &str, page: &str) -> Option<String> {
     let stop = |c: char| c.is_whitespace() || "\"'<>;()\\,".contains(c);
     for (at, _) in text.match_indices(&marker) {
         let before = &text[..at];
+        if before.chars().next_back().is_some_and(|c| !(stop(c) || c == '=' || c == '/')) {
+            continue; // part of a longer word, such as `nokeepalive?`
+        }
         // `=` also ends the left side, for `url=https://...` in a meta tag.
         let start = before
             .rfind(|c: char| stop(c) || c == '=')
             .map_or(0, |i| i + before[i..].chars().next().map_or(1, char::len_utf8));
-        let left = &before[start..];
-        if !(left.is_empty() || left.ends_with('/')) {
-            continue; // part of a longer word, such as `nokeepalive?`
-        }
         let token_at = at + marker.len();
         let rest = &text[token_at..];
         let end = rest.find(stop).unwrap_or(rest.len());
@@ -107,8 +106,8 @@ fn tags(html: &str) -> Vec<(String, Vec<(String, String)>)> {
         rest = after;
         if name == "script" || name == "style" {
             let close = format!("</{name}");
-            // ASCII lowercasing keeps byte positions the same.
-            rest = rest.to_ascii_lowercase().find(&close).map_or("", |i| &rest[i..]);
+            let end = rest.as_bytes().windows(close.len()).position(|w| w.eq_ignore_ascii_case(close.as_bytes()));
+            rest = end.map_or("", |i| &rest[i..]);
         }
         out.push((name, attrs));
     }
@@ -248,5 +247,42 @@ mod tests {
     fn redacts_tokens_and_secrets() {
         let text = redact("https://fw/keepalive?0e05 user=student01 pw=hunter2", &["student01", "hunter2"]);
         assert_eq!(text, "https://fw/keepalive?[removed] user=[removed] pw=[removed]");
+    }
+
+    /// Pages of up to 1 MB come from whoever runs the network.
+    #[test]
+    fn hostile_pages_are_read_quickly() {
+        let big = |piece: &str| piece.repeat((1 << 20) / piece.len());
+        let pages = [big("<script></script>"), big("<script>"), big("xfgtauth?"), big("<form><input "), big("<a b='"), big("<!-- -->"), big("&amp;"), big("é<"), big("?")];
+        for page in pages {
+            let start = std::time::Instant::now();
+            let _ = (parse_form(&page), find_link(&page, "fgtauth"), says_rejected(&page), needs_other_sign_in(&page), redact(&page, &["é"]));
+            assert!(start.elapsed().as_secs() < 5, "took {:?} for a page of {:?}", start.elapsed(), &page[..12]);
+        }
+    }
+
+    #[test]
+    fn random_pages_never_panic() {
+        let pieces = ["<", ">", "\"", "'", "=", "/", "?", "&amp;", "é", "😀", "\0", " ", "<form", "<input", "type=password", "name=", "magic", "hidden", "<script>", "</script", "<!--", "-->", "fgtauth?", "https:\\/\\/", "keepalive?"];
+        let mut seed = 7u64;
+        for _ in 0..20_000 {
+            let mut page = String::new();
+            for _ in 0..30 {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                page += pieces[(seed >> 33) as usize % pieces.len()];
+            }
+            let _ = (parse_form(&page), find_link(&page, "fgtauth"), redact(&page, &["magic"]));
+        }
+    }
+
+    #[test]
+    fn reads_unusual_but_valid_forms() {
+        // Fields without quotes, in another order, in capitals, with line breaks.
+        let form = parse_form("<FORM\nACTION='/x?a=1&amp;b=2'><INPUT\tVALUE=p1 TYPE=PASSWORD NAME=pw><INPUT VALUE='' NAME=magic TYPE=HIDDEN></FORM>").unwrap();
+        assert_eq!((form.action.as_str(), form.password_field.as_str(), form.user_field.as_str()), ("/x?a=1&b=2", "pw", "username"));
+        assert_eq!(form.hidden, [("magic".into(), String::new())]);
+        // No form tag at all, and a field without a name.
+        let form = parse_form("<input type=hidden name=magic value=1><input type=password><input type=password name=p>").unwrap();
+        assert_eq!((form.action.as_str(), form.password_field.as_str()), ("", "p"));
     }
 }

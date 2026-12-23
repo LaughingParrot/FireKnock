@@ -144,6 +144,8 @@ fn android_main(app: slint::android::AndroidApp) {
         s.log(&format!("couldn't open the window: {e}"));
     }
     // Slint can start only once in a process. The watcher has its own process,
-    // so ending this one lets the next window start fresh.
-    std::process::exit(0);
+    // so ending this one lets the next window start fresh. A normal exit would
+    // clean up what Android's drawing threads still use, and crash.
+    // SAFETY: nothing is left to save; files are complete as soon as they're written.
+    unsafe { libc::_exit(0) }
 }

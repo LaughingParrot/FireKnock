@@ -98,6 +98,8 @@ fn command(args: &[&str]) -> Result<(), String> {
             println!("{report}\nSaved to {path}");
             Ok(())
         }
+        // For the window. Not listed in the help.
+        ["forget", portal, username] => commands::forget(&store, portal, username),
         ["remove", name] => {
             commands::remove(&store, name)?;
             println!("Removed {name}.");

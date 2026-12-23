@@ -36,7 +36,7 @@ impl Schedule {
         (self.failures, self.unexpected, self.checked) = (0, 0, now);
         let (slow, fast) = (c.timing.check_seconds, c.timing.near_expiry_seconds.min(c.timing.check_seconds));
         self.next = now + match self.expires {
-            Some(e) if (e.saturating_sub(60)..=e + 120).contains(&now) => fast,
+            Some(e) if (e.saturating_sub(60)..=e.saturating_add(120)).contains(&now) => fast,
             // Don't sleep past the start of the busy period.
             Some(e) if now < e => slow.min((e - 60).saturating_sub(now)).max(1),
             _ => slow,
@@ -184,5 +184,19 @@ mod tests {
         let (c, mut s) = (Config::default(), Schedule::default());
         s.logged_in(T, 1, &c);
         assert_eq!(wait(&s, T), 5);
+    }
+
+    #[test]
+    fn extreme_times_never_overflow() {
+        let (c, mut s) = (Config::default(), Schedule::default());
+        for expires in [0, 1, T, u64::MAX] {
+            for now in [0, 1, T, u64::MAX / 2] {
+                s.expires = Some(expires);
+                s.online(now, &c);
+                s.network_error(now, &c);
+                s.look_early(now);
+                let _ = s.due(now);
+            }
+        }
     }
 }

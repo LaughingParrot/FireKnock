@@ -266,3 +266,147 @@ fn only_the_approved_certificate_is_trusted() {
     assert_eq!((r.status, r.body.as_str()), (200, "hello"));
     assert_eq!(r.tls.unwrap().1, fingerprint);
 }
+
+/// A server that answers each path with fixed bytes, then closes.
+fn canned(replies: Vec<(&'static str, String)>) -> (Url, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (log, base) = (seen.clone(), url.origin().ascii_serialization());
+    std::thread::spawn(move || {
+        for mut c in listener.incoming().flatten() {
+            let request = read_request(&mut c);
+            let line = request.split(" HTTP").next().unwrap_or("").to_string();
+            log.lock().unwrap().push(line.clone());
+            if let Some((_, reply)) = replies.iter().find(|(start, _)| line.starts_with(start)) {
+                let _ = c.write_all(reply.replace("BASE", &base).as_bytes());
+            }
+        }
+    });
+    (url, seen)
+}
+
+fn ok(body: &str) -> String {
+    format!("HTTP/1.1 200 OK\r\n\r\n{body}")
+}
+
+const FORM: &str = "<form action=/><input type=hidden name=magic value=1><input name=username><input type=password name=password></form>";
+
+/// Logs in to a canned portal and returns the outcome and the requests it saw.
+fn attempt(replies: Vec<(&'static str, String)>, edit: impl FnOnce(&mut Profile)) -> (Outcome, Vec<String>) {
+    let (url, seen) = canned(replies);
+    let mut p = Profile { allow_http: true, ..Profile::new("Test", url.as_str().trim_end_matches('/'), "me") };
+    edit(&mut p);
+    let check = Check { url: format!("{url}204"), ..Check::default() };
+    let outcome = log_in(&client(), &check, &p, PASSWORD, None);
+    let seen = seen.lock().unwrap().clone();
+    (outcome, seen)
+}
+
+#[test]
+fn connections_that_fail_are_reported() {
+    let get = |u: &str| client().get(&Url::parse(u).unwrap(), &mut Cookies::default());
+    // Nothing listens there any more.
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let start = Instant::now();
+    assert!(matches!(get(&format!("http://127.0.0.1:{port}/")), Err(NetError::Connect(_) | NetError::Timeout)));
+    assert!(start.elapsed() < Duration::from_secs(4));
+    assert!(matches!(get("http://no-such-host.invalid/"), Err(NetError::Dns(_))));
+    // Closes at once, answers half a header, or isn't a web server.
+    for reply in ["", "HTTP/1.1 200 OK\r\nContent-", "SSH-2.0-OpenSSH_9.6\r\n"] {
+        let (url, _) = canned(vec![("GET", reply.into())]);
+        assert!(matches!(get(url.as_str()), Err(NetError::Protocol(_) | NetError::Connect(_))), "{reply:?}");
+    }
+    // An unencrypted server where an encrypted one is expected.
+    let (url, _) = canned(vec![("", ok("hi"))]);
+    assert!(get(&url.as_str().replace("http:", "https:")).is_err());
+}
+
+#[test]
+fn works_over_ipv6() {
+    let Ok(listener) = TcpListener::bind("[::1]:0") else { return };
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut c, _) = listener.accept().unwrap();
+        let request = read_request(&mut c);
+        c.write_all(b"HTTP/1.1 200 OK\r\n\r\nsix").unwrap();
+        request
+    });
+    let r = client().get(&Url::parse(&format!("http://[::1]:{port}/a?b")).unwrap(), &mut Cookies::default()).unwrap();
+    assert_eq!(r.body, "six");
+    let request = server.join().unwrap();
+    assert!(request.starts_with("GET /a?b HTTP/1.1\r\n") && request.contains(&format!("Host: [::1]:{port}\r\n")), "{request}");
+}
+
+#[test]
+fn a_check_website_with_its_own_rules() {
+    let (url, _) = canned(vec![("GET /text", ok("All good")), ("GET /500", "HTTP/1.1 500 No\r\n\r\n".into())]);
+    let ask = |path: &str, status, text: Option<&str>| check_online(&client(), &Check { url: format!("{url}{path}"), status, text: text.map(Into::into), direct: true });
+    assert_eq!(ask("text", 200, None), Online::Yes);
+    assert_eq!(ask("text", 200, Some("good")), Online::Yes);
+    assert!(matches!(ask("text", 200, Some("bad")), Online::Unclear(_)));
+    assert!(matches!(ask("text", 204, None), Online::Unclear(_)));
+    assert!(matches!(ask("500", 204, None), Online::Unclear(e) if e.contains("500")));
+    assert!(matches!(check_online(&client(), &Check { url: "nonsense".into(), ..Check::default() }), Online::Unclear(_)));
+}
+
+#[test]
+fn a_portal_that_never_stops_redirecting() {
+    let to = |p: &str| format!("HTTP/1.1 302 Found\r\nLocation: {p}\r\n\r\n");
+    let (outcome, seen) = attempt(vec![("GET /a", to("/b")), ("GET /b", to("/a")), ("GET /login", to("/a"))], |_| {});
+    assert!(matches!(outcome, Outcome::Unexpected(e) if e.contains("redirecting")));
+    assert!(seen.len() < 10 && seen.iter().all(|r| r.starts_with("GET")), "{seen:?}");
+}
+
+#[test]
+fn the_portal_dies_after_the_password() {
+    // No answer to the password must not count as a wrong password.
+    let (outcome, seen) = attempt(vec![("GET /login", ok(FORM))], |_| {});
+    assert!(matches!(outcome, Outcome::Network(_)), "{outcome:?}");
+    assert_eq!(seen.iter().filter(|r| r.starts_with("POST")).count(), 1);
+    // The keepalive page that starts the session fails.
+    let (outcome, _) = attempt(vec![("GET /login", ok(FORM)), ("POST", ok("<script>location='BASE/keepalive?1'</script>"))], |_| {});
+    assert!(matches!(outcome, Outcome::Network(_)), "{outcome:?}");
+}
+
+#[test]
+fn a_keepalive_link_elsewhere_is_not_opened() {
+    let (outcome, seen) = attempt(vec![("GET /login", ok(FORM)), ("POST", ok("<script>location='http://localhost:9/keepalive?1'</script>")), ("GET /204", ok("no"))], |_| {});
+    assert!(matches!(outcome, Outcome::Unexpected(_)), "{outcome:?}");
+    assert!(!seen.iter().any(|r| r.contains("keepalive")));
+}
+
+#[test]
+fn a_portal_that_wants_a_code() {
+    let (outcome, _) = attempt(vec![("GET /login", ok(FORM)), ("POST", ok("Enter your FortiToken code"))], |_| {});
+    assert!(matches!(outcome, Outcome::Unsupported(_)), "{outcome:?}");
+}
+
+#[test]
+fn chosen_field_names_and_extra_fields_are_sent() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for mut c in listener.incoming().flatten() {
+            let request = read_request(&mut c);
+            if let Some(body) = request.strip_prefix("POST").and_then(|r| r.split("\r\n\r\n").nth(1)) {
+                return url::form_urlencoded::parse(body.as_bytes()).into_owned().collect::<Vec<_>>();
+            }
+            let _ = c.write_all(ok(FORM).as_bytes());
+        }
+        vec![]
+    });
+    let mut p = Profile { allow_http: true, user_field: Some("u ser".into()), password_field: Some("code".into()), ..Profile::new("Test", &url, "zoë&a=b") };
+    p.extra_fields = [("zone".into(), "a;b\r\nX: y".into()), ("code".into(), "must lose".into())].into();
+    let _ = log_in(&client(), &Check { url: format!("{url}/204"), ..Check::default() }, &p, "", None);
+    let sent = server.join().unwrap();
+    let has = |k: &str, v: &str| sent.iter().filter(|(a, _)| a == k).map(|(_, b)| b.as_str()).collect::<Vec<_>>() == [v];
+    assert!(has("u ser", "zoë&a=b") && has("code", "") && has("zone", "a;b\r\nX: y") && has("magic", "1"), "{sent:?}");
+}
+
+#[test]
+fn a_missing_adapter_is_explained() {
+    let (outcome, seen) = attempt(vec![], |p| p.adapter = Some("No such adapter".into()));
+    assert!(matches!(outcome, Outcome::Network(NetError::Connect(e)) if e.contains("No such adapter")));
+    assert!(seen.is_empty());
+}

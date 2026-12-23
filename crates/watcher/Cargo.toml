@@ -15,3 +15,6 @@ url = "2.5.9"
 [target."cfg(not(target_os = \"android\"))".dependencies]
 notify-rust = "4.19.1"
 rpassword = "7.5.5"
+
+[dev-dependencies]
+tempfile = "3.27.0"

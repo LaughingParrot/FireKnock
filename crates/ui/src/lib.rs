@@ -43,6 +43,10 @@ pub fn run() -> Result<(), String> {
         return std::fs::write(store.dir.join(SHOW), "").map_err(|e| e.to_string());
     }
     let ui = AppWindow::new().map_err(|e| e.to_string())?;
+    // The watcher may have crashed, or an update may have ended it.
+    if watcher::autostart() && !store.watcher_running() && store.config().is_ok_and(|c| !c.profiles.is_empty()) {
+        let _ = watcher::start(); // if this fails, the window shows that it's off
+    }
     let _timer = connect(&ui, store);
     ui.run().map_err(|e| e.to_string())
 }
@@ -71,6 +75,13 @@ fn refresh(ui: &AppWindow, store: &Store) {
     if std::fs::remove_file(store.dir.join(SHOW)).is_ok() {
         ui.window().set_minimized(false);
         let _ = ui.show();
+    }
+    // The file can break, and be repaired, while the window is open.
+    let ours = ui.get_error().contains(&store.config_path().display().to_string());
+    match store.config() {
+        Err(e) if ui.get_tab() != Tab::Setup => ui.set_error(e.into()),
+        Ok(_) if ours => ui.set_error("".into()),
+        _ => {}
     }
     match ui.get_tab() {
         Tab::Status => {
@@ -194,8 +205,9 @@ fn back_to(ui: &AppWindow, step: Step, error: &str) {
 fn save_new(store: &Store, found: &Found, username: &str, shared: &RefCell<Option<Profile>>, made: &RefCell<Option<String>>) -> Result<String, String> {
     let mut config = store.config()?;
     let name = found.name.trim().to_string();
-    if let Some(old) = made.borrow().as_ref() {
-        config.profiles.retain(|p| p.name != *old);
+    let old = made.borrow().as_ref().and_then(|name| config.profile(name).cloned());
+    if let Some(old) = &old {
+        config.profiles.retain(|p| p.name != old.name);
     }
     if config.profile(&name).is_some() {
         return Err(format!("You already have a network named {name}. Choose another name."));
@@ -212,6 +224,9 @@ fn save_new(store: &Store, found: &Found, username: &str, shared: &RefCell<Optio
     config.profiles.push(p);
     store.save_config(&config)?;
     *made.borrow_mut() = Some(name.clone());
+    if let Some(old) = old.filter(|o| o.username != username.trim() || o.portal != found.portal.as_str()) {
+        watcher::forget(&old.portal, &old.username)?;
+    }
     Ok(name)
 }
 
@@ -286,11 +301,21 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
                 return Err("Enter the password again, because the address or username changed.".into());
             }
             store.save_config(&c)?;
-            if password.is_empty() { Ok(()) } else { watcher::set_password(&new.name, &password) }
+            if !password.is_empty() {
+                watcher::set_password(&new.name, &password)?;
+            }
+            if old.credential_key().ok() == new.credential_key().ok() { Ok(()) } else { watcher::forget(&old.portal, &old.username) }
         });
         report(&ui, result, |()| open_tab(&ui, &store, Tab::Networks));
     });
-    on!(on_remove_network, |ui, store, name| report(&ui, watcher::remove(&name), |()| open_tab(&ui, &store, Tab::Networks)));
+    on!(on_remove_network, |ui, store, name| {
+        let result = watcher::remove(&name);
+        // It can be gone even if deleting its password failed.
+        if store.config().is_ok_and(|c| c.profile(&name).is_none()) {
+            open_tab(&ui, &store, Tab::Networks);
+        }
+        report(&ui, result, |()| ());
+    });
     on!(on_save_settings, |ui, store| {
         ui.set_saved("".into());
         let result = store.config().and_then(|mut c| {
@@ -365,7 +390,7 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
         let (made, shared) = (made.clone(), shared.clone());
         on!(on_test_login, |ui, store| {
             let (found, username, password) = (ui.get_found(), ui.get_username(), ui.get_password());
-            if username.is_empty() || password.is_empty() {
+            if username.is_empty() || password.is_empty() || ui.get_step() == Step::Busy {
                 return;
             }
             report(&ui, save_new(&store, &found, &username, &shared, &made), |name| {

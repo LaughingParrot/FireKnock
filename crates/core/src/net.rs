@@ -260,4 +260,35 @@ mod tests {
         assert!(question("a..b", 1).is_err());
         assert!(question(&"a".repeat(64), 1).is_err());
     }
+
+    #[test]
+    fn damaged_dns_replies_never_panic_or_hang() {
+        let mut seed = 3u64;
+        for size in 0..300 {
+            for _ in 0..50 {
+                let mut p: Vec<u8> = (0..size)
+                    .map(|_| {
+                        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                        (seed >> 40) as u8
+                    })
+                    .collect();
+                if size > 2 {
+                    (p[0], p[1], p[2]) = (0, 7, 0x80);
+                }
+                let _ = answers(&p, 7);
+            }
+        }
+        // Names that point at themselves.
+        let mut p = question("a", 7).unwrap();
+        (p[2], p[6], p[7]) = (0x80, 0xff, 0xff);
+        p.extend([0xC0, 12].repeat(200));
+        let _ = answers(&p, 7);
+    }
+
+    #[test]
+    fn addresses_need_no_lookup() {
+        for host in ["10.0.0.1", "[::1]", "::1"] {
+            assert_eq!(resolve(host, None, Duration::from_secs(1)).unwrap().len(), 1, "{host}");
+        }
+    }
 }

@@ -1,5 +1,5 @@
 //! The loop that keeps the user logged in.
-use fortinet_core::config::{Config, Profile};
+use fortinet_core::config::{Config, Profile, YEAR_MINUTES};
 use fortinet_core::http::{Client, Cookies, NetError};
 use fortinet_core::login::{Online, Outcome, check_online, log_in};
 use fortinet_core::schedule::Schedule;
@@ -38,7 +38,7 @@ pub fn run(store: Store, host: &dyn Host) -> Result<(), String> {
     };
     let config = store.config()?;
     // A login from before this start may still be valid.
-    let old = store.state().filter(|s| s.expires_at.is_some_and(|e| e > now())).unwrap_or_default();
+    let old = store.state().filter(|s| s.expires_at.is_some_and(|e| (now()..now() + YEAR_MINUTES * 60 + 1).contains(&e))).unwrap_or_default();
     let state = State { profile: old.profile, logged_in_at: old.logged_in_at, expires_at: old.expires_at, ..State::default() };
     let mut schedule = Schedule::default();
     schedule.expires = state.expires_at;
@@ -310,7 +310,7 @@ impl Watcher<'_> {
                     blocked = true;
                     self.state.profile = Some(p.name.clone());
                     // The session is over, so waiting any longer means no internet.
-                    if now() >= known.asked_at + 120
+                    if now() >= known.asked_at.saturating_add(120)
                         && let Some(e) = vpn::stop(&mut memory, name, &p.portal)
                     {
                         self.remember(&memory);

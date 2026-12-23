@@ -44,10 +44,14 @@ object Secrets {
 
     fun load(context: Context, name: String): String? {
         val data = file(context, name).takeIf { it.exists() }?.readBytes() ?: return null
-        val cipher = Cipher.getInstance(CIPHER)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, IV))
-        cipher.updateAAD(name.toByteArray())
-        return String(cipher.doFinal(data, IV, data.size - IV))
+        try {
+            val cipher = Cipher.getInstance(CIPHER)
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, IV))
+            cipher.updateAAD(name.toByteArray())
+            return String(cipher.doFinal(data, IV, data.size - IV))
+        } catch (e: Exception) {
+            throw IllegalStateException("the saved password can't be read", e)
+        }
     }
 
     fun delete(context: Context, name: String) {

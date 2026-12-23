@@ -15,6 +15,10 @@ pub fn set_password(name: &str, password: &str) -> Result<(), String> {
     commands::set_password(&Store::open()?, name, password)
 }
 
+pub fn forget(portal: &str, username: &str) -> Result<(), String> {
+    commands::forget(&Store::open()?, portal, username)
+}
+
 pub fn remove(name: &str) -> Result<(), String> {
     commands::remove(&Store::open()?, name)
 }

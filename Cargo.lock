@@ -1565,6 +1565,7 @@ dependencies = [
  "fortinet-ui",
  "fortinet-watcher",
  "jni 0.22.5",
+ "libc",
  "rustls-platform-verifier",
  "slint",
 ]
@@ -1616,6 +1617,7 @@ dependencies = [
  "fortinet-core",
  "notify-rust",
  "rpassword",
+ "tempfile",
  "toml",
  "url",
 ]

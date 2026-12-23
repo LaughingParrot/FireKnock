@@ -48,6 +48,11 @@ pub fn set_password(name: &str, password: &str) -> Result<(), String> {
     expect(ask(&["set-password", name], &format!("{password}\n"))?)
 }
 
+/// Deletes a password that no network uses any more.
+pub fn forget(portal: &str, username: &str) -> Result<(), String> {
+    expect(ask(&["forget", portal, username], "")?)
+}
+
 pub fn remove(name: &str) -> Result<(), String> {
     expect(ask(&["remove", name], "")?)
 }

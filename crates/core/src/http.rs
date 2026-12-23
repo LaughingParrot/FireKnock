@@ -243,12 +243,23 @@ impl Head {
         self.value("content-length").and_then(|v| v.trim().parse().ok())
     }
     fn no_body(&self) -> bool {
-        matches!(self.status, 100..=199 | 204 | 304)
+        matches!(self.status, 204 | 304)
     }
 }
 
-/// `None` until all the headers have arrived.
+/// `None` until all the headers have arrived. Skips interim replies, such as
+/// `100 Continue`, which come before the real one.
 fn read_head(raw: &[u8]) -> Result<Option<Head>, NetError> {
+    let mut skipped = 0;
+    loop {
+        match read_one_head(&raw[skipped..])? {
+            Some(h) if (100..200).contains(&h.status) => skipped += h.length,
+            head => return Ok(head.map(|h| Head { length: skipped + h.length, ..h })),
+        }
+    }
+}
+
+fn read_one_head(raw: &[u8]) -> Result<Option<Head>, NetError> {
     let mut space = [httparse::EMPTY_HEADER; 64];
     let mut r = httparse::Response::new(&mut space);
     match r.parse(raw).map_err(|e| NetError::Protocol(e.to_string()))? {
@@ -393,5 +404,61 @@ mod tests {
         assert!(complete(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc").unwrap());
         assert!(complete(b"HTTP/1.1 204 No Content\r\n\r\n").unwrap());
         assert!(!complete(b"HTTP/1.1 200 OK\r\n\r\nabc").unwrap(), "must wait for the connection to close");
+    }
+
+    fn read(raw: &[u8]) -> Result<Response, NetError> {
+        parse(raw, [127, 0, 0, 1].into(), None)
+    }
+
+    #[test]
+    fn skips_an_interim_reply() {
+        let raw = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi";
+        assert!(!complete(&raw[..25]).unwrap(), "the real reply is still to come");
+        let r = read(raw).unwrap();
+        assert_eq!((r.status, r.body.as_str()), (200, "hi"));
+    }
+
+    #[test]
+    fn reads_odd_replies() {
+        for (raw, status, body) in [
+            ("HTTP/1.0 200 OK\r\n\r\nhi", 200, "hi"),
+            ("HTTP/1.1 200\r\nContent-Length: 2\r\n\r\nhi and more", 200, "hi"),
+            ("HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\nshort", 200, "short"),
+            ("HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\nhi", 200, "hi"),
+            ("HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999\r\n\r\nhi", 200, "hi"),
+            ("HTTP/1.1 204 No Content\r\nContent-Length: 5\r\n\r\nhello", 204, ""),
+            ("HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\nContent-Length: 1\r\n\r\n2;x=y\r\nhi\r\n0\r\n\r\n", 200, "hi"),
+        ] {
+            let r = read(raw.as_bytes()).unwrap();
+            assert_eq!((r.status, r.body.as_str()), (status, body), "{raw}");
+        }
+        assert_eq!(read(b"HTTP/1.1 200 OK\r\n\r\n\xff\xfe").unwrap().body, "\u{fffd}\u{fffd}");
+        for bad in ["", "HTTP/1.1 200 OK\r\nA: b", "SSH-2.0-OpenSSH_9\r\n", "\0\0\0\0", "HTTP/1.1 abc OK\r\n\r\n"] {
+            assert!(read(bad.as_bytes()).is_err(), "{bad:?}");
+        }
+        let many = format!("HTTP/1.1 200 OK\r\n{}\r\n", "A: b\r\n".repeat(65));
+        assert!(read(many.as_bytes()).is_err());
+        let endless = format!("HTTP/1.1 200 OK\r\nA: {}", "b".repeat(MAX_HEAD));
+        assert!(complete(endless.as_bytes()).is_err(), "endless headers");
+    }
+
+    #[test]
+    fn damaged_replies_never_panic() {
+        let whole = b"HTTP/1.1 200 OK\r\nSet-Cookie: a=b; Path=/\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        for i in 0..whole.len() {
+            for flip in 1..=255u8 {
+                let mut raw = whole.to_vec();
+                raw[i] ^= flip;
+                let _ = (complete(&raw), read(&raw), complete(&whole[..i]));
+            }
+        }
+    }
+
+    #[test]
+    fn cookies_are_replaced_and_kept_apart() {
+        let mut c = Cookies::default();
+        c.keep(&read(b"HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Path=/\r\nset-cookie: b = 2\r\nSet-Cookie: broken\r\nSet-Cookie:\r\n\r\n").unwrap());
+        c.keep(&read(b"HTTP/1.1 200 OK\r\nSet-Cookie: a=x=y\r\n\r\n").unwrap());
+        assert_eq!(c.0, [("b".into(), "2".into()), ("a".into(), "x=y".into())]);
     }
 }

@@ -207,10 +207,12 @@ export component Row inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            horizontal-stretch: 0;
+            // Slint can keep the width of an earlier, shorter value. With room to
+            // spare on the left, a longer one still fits.
+            horizontal-stretch: value == "" ? 0 : 1;
             HorizontalLayout {
                 spacing: 10px;
-                Text { text: value; color: white; font-size: 15px; horizontal-alignment: right; vertical-alignment: center; }
+                Text { horizontal-stretch: 1; text: value; color: white; font-size: 15px; horizontal-alignment: right; vertical-alignment: center; }
                 @children
             }
         }

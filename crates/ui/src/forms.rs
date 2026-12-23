@@ -75,14 +75,19 @@ pub fn network(p: &Profile) -> NetworkForm {
 
 /// Changes `c` only if every value is valid. Returns the old and new profile.
 pub fn apply_network(c: &mut Config, f: &NetworkForm) -> Result<(Profile, Profile), String> {
-    let mut extra_fields = BTreeMap::new();
-    for pair in f.extra.split(';').filter(|p| !p.trim().is_empty()) {
-        let (k, v) = pair.split_once('=').ok_or("Write extra form fields as name=value, separated by semicolons.")?;
-        extra_fields.insert(k.trim().to_string(), v.trim().to_string());
-    }
     let mut new = c.clone();
     let p = new.profiles.iter_mut().find(|p| p.name == f.original.as_str()).ok_or("This network was removed.")?;
     let old = p.clone();
+    // The text can't show every value exactly, so an untouched one changes nothing.
+    let untouched = f.extra == network(&old).extra;
+    let mut extra_fields = BTreeMap::new();
+    for pair in f.extra.split(';').filter(|p| !p.trim().is_empty()) {
+        match pair.split_once('=') {
+            Some((k, v)) => _ = extra_fields.insert(k.trim().to_string(), v.trim().to_string()),
+            None if untouched => {}
+            None => return Err("Write extra form fields as name=value, separated by semicolons.".into()),
+        }
+    }
     p.name = f.name.trim().into();
     p.portal = f.portal.trim().into();
     p.username = f.username.trim().into();
@@ -98,7 +103,9 @@ pub fn apply_network(c: &mut Config, f: &NetworkForm) -> Result<(Profile, Profil
     p.adapter = optional(&f.adapter);
     p.user_field = optional(&f.user_field);
     p.password_field = optional(&f.password_field);
-    p.extra_fields = extra_fields;
+    if !untouched {
+        p.extra_fields = extra_fields;
+    }
     let changed = p.clone();
     new.validate()?;
     *c = new;
@@ -188,7 +195,7 @@ pub fn status(c: &Config, state: Option<&State>, memory: &Memory, running: bool,
             match (s.expires_at, s.logged_in_at) {
                 (Some(e), Some(start)) if e > now => {
                     say("Online", &duration((e - now).max(60)), "until the next login is expected");
-                    v.left = (e - now) as f32 / (e - start).max(1) as f32;
+                    v.left = ((e - now) as f32 / e.saturating_sub(start).max(1) as f32).min(1.0);
                 }
                 _ => say("Online", "Online", "The next login time isn't known yet."),
             }
@@ -329,5 +336,89 @@ mod tests {
         assert!(view("Mullvad", "online").problem.is_empty());
         assert!(view("WARP", "rejected").problem.contains("rejected"));
         assert_eq!(vpns(&c, &m).len(), 1, "shows a VPN for a removed network");
+    }
+
+    #[test]
+    fn extra_fields_with_unusual_text_survive_an_untouched_form() {
+        let mut c = config();
+        c.profiles[0].extra_fields = [("a".into(), "1;b=2".into()), (" c".into(), " d ".into())].into();
+        let before = c.clone();
+        let form = network(&c.profiles[0]);
+        apply_network(&mut c, &form).unwrap();
+        assert_eq!(c, before);
+    }
+
+    #[test]
+    fn each_wrong_number_is_named_and_changes_nothing() {
+        type Edit = fn(&mut SettingsForm, SharedString);
+        let edits: [(&str, Edit); 7] = [
+            ("status", |f, v| f.check_status = v),
+            ("Seconds between checks", |f, v| f.check_seconds = v),
+            ("expiry", |f, v| f.near_seconds = v),
+            ("timeout", |f, v| f.timeout = v),
+            ("wait", |f, v| f.retry = v),
+            ("Rejected", |f, v| f.rejected = v),
+            ("VPN", |f, v| f.vpn_minutes = v),
+        ];
+        for (name, edit) in edits {
+            for bad in ["", "abc", "-1", "1.5", "99999999999999999999999", "１２"] {
+                let mut c = config();
+                let mut form = settings(&c);
+                edit(&mut form, bad.into());
+                let e = apply_settings(&mut c, &form).unwrap_err();
+                assert!(e.contains(name), "{bad} in {name}: {e}");
+                assert_eq!(c, config());
+            }
+        }
+        let mut c = config();
+        let mut form = settings(&c);
+        (form.retry, form.check_text) = (" 1 ,2,  3".into(), "  ".into());
+        apply_settings(&mut c, &form).unwrap();
+        assert_eq!((c.timing.retry_seconds, c.check.text), (vec![1, 2, 3], None));
+    }
+
+    #[test]
+    fn a_form_for_a_network_that_is_gone() {
+        let form = network(&config().profiles[0]);
+        assert!(apply_network(&mut Config::default(), &form).unwrap_err().contains("removed"));
+    }
+
+    #[test]
+    fn a_name_can_change_its_capitals_but_not_match_another() {
+        let mut c = config();
+        c.profiles.push(Profile::new("Library", "https://lib.example", "me"));
+        let mut form = network(&c.profiles[0]);
+        form.name = "HOSTEL".into();
+        apply_network(&mut c, &form).unwrap();
+        let mut form = network(&c.profiles[0]);
+        form.name = "library".into();
+        assert!(apply_network(&mut c, &form).is_err());
+    }
+
+    #[test]
+    fn every_status_can_be_shown() {
+        let c = config();
+        let words = ["", "online", "offline", "vpn", "no wifi", "paused", "rejected", "needs password", "certificate", "unknown portal", "unsupported", "problem", "something new"];
+        for status_word in words {
+            for (from, to) in [(None, None), (Some(0), Some(0)), (Some(500), Some(400)), (Some(u64::MAX), Some(u64::MAX)), (Some(u64::MAX), Some(101)), (None, Some(900))] {
+                for (config, vpn) in [(&c, None), (&Config::default(), Some("WARP".to_string()))] {
+                    let s = State { status: status_word.into(), logged_in_at: from, expires_at: to, vpn, profile: Some("gone".into()), ..State::default() };
+                    let v = status(config, Some(&s), &Memory::default(), true, false, 100);
+                    assert!(!v.line.is_empty() && !v.big.is_empty());
+                    assert!(v.left == -1.0 || (0.0..=1.0).contains(&v.left), "{status_word} {from:?} {to:?}: {}", v.left);
+                }
+            }
+        }
+        assert_eq!(status(&c, None, &Memory::default(), true, false, 0).line, "Starting");
+    }
+
+    #[test]
+    fn odd_addresses_are_refused_or_cleaned() {
+        for (text, want) in [("[fd00::1]:1003", "https://[fd00::1]:1003/"), ("https://me:pw@fw:1003/x?y#z", "https://fw:1003/"), ("FW.Example", "https://fw.example/")] {
+            assert_eq!(portal_address(text).unwrap().as_str(), want);
+        }
+        for bad in ["", "   ", "https://", "file:///c:/x", "javascript://x", "a b", "https://fw:99999", "😀 😀"] {
+            assert!(portal_address(bad).is_err(), "{bad}");
+        }
     }
 }

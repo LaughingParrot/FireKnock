@@ -19,12 +19,28 @@ pub fn set_password(store: &Store, name: &str, password: &str) -> Result<(), Str
     store.request_login()
 }
 
+/// Deletes a password that no network uses any more, such as after a username
+/// changed.
+pub fn forget(store: &Store, portal: &str, username: &str) -> Result<(), String> {
+    let old = Profile { allow_http: true, ..Profile::new("", portal, username) };
+    let key = old.credential_key()?;
+    if store.config()?.profiles.iter().any(|p| p.credential_key().as_ref() == Ok(&key)) {
+        return Ok(());
+    }
+    credentials::delete(&old)
+}
+
 /// Removes a network and its password.
 pub fn remove(store: &Store, name: &str) -> Result<(), String> {
     let (mut config, p) = find(store, name)?;
-    credentials::delete(&p)?;
     config.profiles.retain(|o| o.name != p.name);
-    store.save_config(&config)
+    store.save_config(&config)?;
+    // Another network can have the same portal and username, and so the same password.
+    if config.profiles.iter().any(|o| o.credential_key() == p.credential_key()) {
+        return Ok(());
+    }
+    // Some Linux systems have no password store. That mustn't keep the network.
+    credentials::delete(&p).map_err(|e| format!("{} was removed, but its password couldn't be deleted: {e}", p.name))
 }
 
 /// Returns 0 if logged in, 10 if already online, 11 if rejected, 12 if unreachable
