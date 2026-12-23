@@ -115,11 +115,11 @@ component Tab-button inherits Rectangle {
     if dot: Dot { x: small ? parent.width / 2 + 12px : parent.width - 20px; y: small ? 8px : 14px; mark: Theme.warn; }
 }
 
-/// The app's sign, in the text's colour.
+/// The app's sign: an F whose upright is a ball that falls and knocks.
 component Logo inherits Rectangle {
     height: self.width;
+    Image { width: 100%; height: 100%; source: @image-url("icons/mark-ball.svg"); colorize: Theme.accent; }
     Image { width: 100%; height: 100%; source: @image-url("icons/mark.svg"); colorize: Theme.text; }
-    Rectangle { x: parent.width * 0.076; y: parent.height * 0.766; width: parent.width * 0.188; height: self.width; border-radius: self.width / 2; background: Theme.accent; }
 }
 
 /// The time left, or what is wrong.
