@@ -32,7 +32,12 @@ fn from_first_run_to_a_changed_password() {
     ui.show().unwrap();
     // Buttons outside the window can't be found, so make it tall.
     ui.window().set_size(slint::LogicalSize::new(940.0, 2000.0));
+    // Nothing happens before the user has agreed.
+    assert_eq!(ui.get_tab(), Tab::Welcome);
+    assert!(!store.agreed() && !store.watcher_running());
+    press(&ui, "Yes, continue");
     assert_eq!(ui.get_tab(), Tab::Setup, "a first run opens the setup");
+    assert!(store.agreed());
 
     press(&ui, "Detect my portal");
     wait(&ui, "the portal", |ui| ui.get_step() == Step::Confirm);

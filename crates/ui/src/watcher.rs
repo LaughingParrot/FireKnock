@@ -92,6 +92,16 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
     if on { l.enable() } else { l.disable() }.map_err(|e| format!("Couldn't change starting at sign-in: {e}"))
 }
 
+/// Opens a page in the user's browser.
+pub fn open_link(link: &str) -> Result<(), String> {
+    // Tests read the link instead.
+    #[cfg(debug_assertions)]
+    if let Some(file) = std::env::var_os("FORTINET_TEST_LINK") {
+        return std::fs::write(file, link).map_err(|e| e.to_string());
+    }
+    webbrowser::open(link).map_err(|e| e.to_string())
+}
+
 /// The earlier Python version starts from a scheduled task. Two versions would
 /// both log in.
 pub fn old_version_starts() -> bool {

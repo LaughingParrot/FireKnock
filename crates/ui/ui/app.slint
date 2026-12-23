@@ -1,14 +1,27 @@
 import { AboutSlint } from "std-widgets.slint";
-import { Theme, Title, Note, Btn, Switch, Field, Panel, Row, Banner, Busy, Page, CopyRow, Buttons } from "parts.slint";
+import { Theme, Title, Heading, Note, Btn, Switch, Choice, Field, Area, List, Row, Banner, Busy, Page, CopyRow, Buttons } from "parts.slint";
+import "fonts/Barlow-Regular.ttf";
+import "fonts/Barlow-SemiBold.ttf";
+import "fonts/BarlowCondensed-SemiBold.ttf";
+export { Theme }
 
-export enum Tab { status, networks, vpns, settings, log, about, edit, setup }
+export enum Tab { status, networks, activity, settings, help, edit, report, setup, welcome }
+export enum Look { system, light, dark }
+export enum Kind { idea, bug, contribute }
+// The colour of the status area.
+export enum Tone { court, clay, off }
+export enum Mark { good, idle, attention, failed }
 export enum Step { find, busy, confirm, sign-in, done }
 
 export struct Network { name: string, portal: string, enabled: bool }
 export struct VpnRow { vpn: string, portal: string, note: string }
-export struct LogLine { when: string, text: string }
+export struct LogLine { when: string, text: string, mark: Mark }
+export struct HealthRow { name: string, detail: string, since: string, mark: Mark }
+// A crash or problem the user hasn't decided about.
+export struct ReportRow { title: string, when: string, message: string }
 
 export struct StatusView {
+    tone: Tone,
     network: string,
     line: string,
     big: string,
@@ -37,7 +50,7 @@ export struct SettingsForm {
     check-url: string, check-status: string, check-text: string,
     check-seconds: string, near-seconds: string, timeout: string, retry: string,
     rejected: string, unexpected: string, notifications: bool,
-    vpn-minutes: string, direct: bool,
+    vpn-minutes: string, direct: bool, reports: bool, detailed-log: bool,
 }
 
 export struct NetworkForm {
@@ -57,15 +70,19 @@ export struct Found {
 
 component Tab-button inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
     in property <bool> active;
     // In the bar at the bottom of a phone's screen.
     in property <bool> small;
+    // Something waits for the user there.
+    in property <bool> dot;
     callback clicked;
-    height: small ? 52px : 42px;
-    border-radius: 8px;
-    background: active ? Theme.raised : touch.has-hover ? Theme.panel : transparent;
+    height: small ? 60px : 56px;
+    min-width: small ? 0px : label.preferred-width + 28px;
+    horizontal-stretch: small ? 1 : 0;
     border-width: focus.has-focus ? 2px : 0px;
-    border-color: white;
+    border-color: Theme.text;
+    border-radius: 4px;
     accessible-role: tab;
     accessible-label: text;
     accessible-action-default => { root.clicked(); }
@@ -76,7 +93,68 @@ component Tab-button inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    Text { x: small ? (parent.width - self.width) / 2 : 14px; text: root.text; color: active ? white : Theme.soft; font-size: small ? 12px : 15px; font-weight: active ? 600 : 400; vertical-alignment: center; height: parent.height; }
+    property <color> ink: active ? Theme.accent : touch.has-hover ? Theme.text : Theme.soft;
+    label := Text {
+        y: small ? 37px : 0px;
+        height: small ? 16px : parent.height;
+        text: root.text;
+        color: active || touch.has-hover ? Theme.text : Theme.soft;
+        font-size: small ? 12px : 15px;
+        font-weight: active ? 600 : 400;
+        vertical-alignment: center;
+    }
+    if small && active: Rectangle { y: 6px; width: 56px; height: 28px; border-radius: 14px; background: Theme.pill; }
+    if small: Image { y: 9px; width: 22px; height: 22px; source: root.icon; colorize: active ? Theme.text : ink; }
+    if active && !small: Rectangle { y: small ? 0px : parent.height - 3px; width: small ? 28px : label.preferred-width; height: 3px; background: Theme.accent; }
+    if dot: Rectangle { x: parent.width / 2 + (small ? 12px : label.preferred-width / 2 + 3px); y: small ? 8px : 18px; width: 8px; height: 8px; border-radius: 4px; background: Theme.warn; }
+}
+
+/// The scoreboard: the time left, or what is wrong.
+component Scoreboard inherits Rectangle {
+    in property <StatusView> status;
+    in property <length> gutter;
+    in property <bool> narrow;
+    property <bool> wrong: status.problem != "";
+    background: status.tone == Tone.clay ? Theme.clay : status.tone == Tone.off ? Theme.off : Theme.court;
+    animate background { duration: 250ms; }
+    VerticalLayout {
+        padding-left: gutter;
+        padding-right: gutter;
+        padding-top: narrow ? 20px : 28px;
+        padding-bottom: narrow ? 22px : 30px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 16px;
+            Text { horizontal-stretch: 1; min-width: 0px; text: status.network; color: #ffffff; font-size: 17px; font-weight: 600; overflow: elide; }
+            if status.line != status.big: Text { text: status.line; color: #ffffff; font-size: 17px; }
+        }
+        if !wrong: VerticalLayout {
+            Text {
+                text: status.big;
+                color: #ffffff;
+                font-family: "Barlow Condensed";
+                font-size: narrow ? 78px : 112px;
+                font-weight: 600;
+                height: narrow ? 82px : 116px;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-label: status.big + " " + status.caption;
+            }
+            Text { text: status.caption; color: #ffffff; font-size: 16px; wrap: word-wrap; }
+        }
+        if wrong: VerticalLayout {
+            spacing: 6px;
+            Text { text: status.problem; color: #ffffff; font-size: narrow ? 25px : 32px; font-weight: 600; wrap: word-wrap; }
+            Text { text: status.problem-text; color: #ffffff; font-size: 16px; wrap: word-wrap; }
+        }
+        if status.left >= 0 && !wrong: Rectangle {
+            height: 16px;
+            Rectangle { height: 3px; background: #ffffff59; }
+            Rectangle { x: 0; height: 3px; width: ball.x; background: #ffffff; }
+            ball := Rectangle { x: (parent.width - self.width) * status.left; width: 16px; height: 16px; border-radius: 8px; background: Theme.ball; }
+        }
+        @children
+    }
 }
 
 export component AppWindow inherits Window {
@@ -84,6 +162,7 @@ export component AppWindow inherits Window {
     icon: @image-url("icon.svg");
     background: Theme.bg;
     default-font-size: 15px;
+    default-font-family: "Barlow";
     preferred-width: 940px;
     preferred-height: 640px;
     min-width: 340px;
@@ -95,6 +174,19 @@ export component AppWindow inherits Window {
     in property <[Network]> networks;
     in property <[LogLine]> log;
     in property <[VpnRow]> vpns;
+    in property <[HealthRow]> health;
+    in property <[ReportRow]> reports;
+    in property <string> log-folder;
+    in-out property <bool> only-problems;
+    in-out property <Look> look;
+    // The report being read.
+    in-out property <string> report-headline;
+    in-out property <string> report-title;
+    in-out property <string> report-text;
+    in-out property <Kind> feedback-kind;
+    in-out property <string> feedback-title;
+    in-out property <string> feedback-text;
+    in-out property <bool> feedback-details: true;
     in-out property <SettingsForm> settings;
     in-out property <NetworkForm> network;
     in-out property <Found> found;
@@ -133,21 +225,44 @@ export component AppWindow inherits Window {
     callback skip-test;
     callback cancel-setup;
     callback finish;
+    callback set-look(Look);
+    in-out property <bool> system-colors: true;
+    callback set-system-colors(bool);
+    in property <string> check-website;
+    callback agree;
+    callback quit;
+    callback only-problems-changed;
+    callback open-report(int);
+    // Opens GitHub with the text filled in.
+    callback send-report;
+    callback decline-report;
+    callback send-feedback;
+    callback copy-log;
+
+    public function copy-text(text: string) {
+        clipboard.text = text;
+        clipboard.select-all();
+        clipboard.copy();
+        clipboard.text = "";
+    }
+    clipboard := TextInput { x: -100px; width: 1px; height: 1px; single-line: false; enabled: false; opacity: 0; accessible-role: none; }
 
     in property <bool> phone;
     in property <bool> old-version;
     in property <string> version;
     property <bool> narrow: root.width < 620px;
     property <string> start-label: phone ? "Start when the phone starts" : "Start when I sign in";
-    property <[{tab: Tab, text: string}]> tabs: [
-        { tab: Tab.status, text: "Status" },
-        { tab: Tab.networks, text: "Networks" },
-        { tab: Tab.vpns, text: "VPNs" },
-        { tab: Tab.settings, text: "Settings" },
-        { tab: Tab.log, text: "Log" },
-        { tab: Tab.about, text: "About" },
+    property <length> gutter: narrow ? 18px : max(32px, (root.width - 760px) / 2);
+    property <[{tab: Tab, text: string, icon: image}]> tabs: [
+        { tab: Tab.status, text: "Status", icon: @image-url("icons/status.svg") },
+        { tab: Tab.networks, text: "Networks", icon: @image-url("icons/networks.svg") },
+        { tab: Tab.activity, text: "Activity", icon: @image-url("icons/activity.svg") },
+        { tab: Tab.settings, text: "Settings", icon: @image-url("icons/settings.svg") },
+        { tab: Tab.help, text: "Help", icon: @image-url("icons/help.svg") },
     ];
-    pure function shows(t: Tab) -> bool { tab == t || (tab == Tab.edit && t == Tab.networks) }
+    pure function shows(t: Tab) -> bool { tab == t || (tab == Tab.edit && t == Tab.networks) || (tab == Tab.report && t == Tab.help) }
+    pure function paint(m: Mark) -> color { m == Mark.good ? Theme.good : m == Mark.idle ? Theme.edge : Theme.warn }
+    pure function say(m: Mark) -> string { m == Mark.good ? "Good" : m == Mark.idle ? "Not in use" : m == Mark.attention ? "Needs attention" : "Not working" }
 
     VerticalLayout {
     // The window's size must not depend on what it shows.
@@ -160,92 +275,89 @@ export component AppWindow inherits Window {
     padding-left: root.safe-area-insets.left;
     padding-right: root.safe-area-insets.right;
     padding-bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
-    HorizontalLayout {
-        vertical-stretch: 1;
-        if tab != Tab.setup && !narrow: Rectangle {
-            width: 176px;
-            background: Theme.side;
-            VerticalLayout {
-                padding: 12px;
-                padding-top: 20px;
-                spacing: 4px;
-                alignment: start;
-                for t in tabs: Tab-button { text: t.text; active: shows(t.tab); clicked => { open-tab(t.tab); } }
+    if tab != Tab.setup && tab != Tab.welcome && !narrow: Rectangle {
+        height: 57px;
+        HorizontalLayout {
+            padding-left: gutter;
+            padding-right: gutter - 14px;
+            spacing: 10px;
+            VerticalLayout { alignment: center; Image { width: 24px; height: 24px; source: @image-url("icon.svg"); } }
+            Text { horizontal-stretch: 1; text: "Auto Login"; color: Theme.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
+            HorizontalLayout {
+                for t in tabs: Tab-button { text: t.text; active: shows(t.tab); dot: t.tab == Tab.help && reports.length > 0; clicked => { open-tab(t.tab); } }
             }
         }
-
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
         if tab == Tab.status: Page {
-            narrow: root.narrow;
+            gutter: 0px;
+            top: 0px;
+            Scoreboard {
+                status: root.status;
+                gutter: root.gutter;
+                narrow: root.narrow;
+                if status.vpn-portal != "": Buttons {
+                    Btn { on-color: true; text: status.vpn-waiting ? (phone ? "I've done it, check again" : "I've added it, check again") : "Check again"; primary: true; clicked => { vpn-action(0, status.vpn, status.vpn-portal); } }
+                    if status.vpn-waiting: Btn { on-color: true; text: "Don't use with this VPN"; clicked => { vpn-action(1, status.vpn, status.vpn-portal); } }
+                }
+                if !status.needs-password: Buttons {
+                    if !status.running: Btn { on-color: true; text: "Start automatic login"; primary: true; clicked => { start-watcher(); } }
+                    if status.running && !status.paused: Btn { on-color: true; text: "Log in now"; primary: status.vpn-portal == ""; clicked => { login-now(); } }
+                    if status.running: Btn { on-color: true; text: status.paused ? "Resume" : "Pause"; primary: status.paused; clicked => { set-paused(!status.paused); } }
+                }
+            }
             VerticalLayout {
-                Text { text: status.network; color: white; font-size: 19px; font-weight: 600; }
-                Note { text: status.line; }
+                padding-left: root.gutter;
+                padding-right: root.gutter;
+                spacing: 16px;
+                if error != "": Banner { text: error; }
+                if status.vpn-portal != "" && saved != "": Note { text: saved; }
+                if status.vpn-host != "": List {
+                    CopyRow { label: "Address"; text: status.vpn-host; }
+                    if status.vpn-ip != "": CopyRow { label: "IP address"; text: status.vpn-ip; }
+                    CopyRow { label: "Port"; text: status.vpn-port; }
+                }
+                if status.needs-password: VerticalLayout {
+                    spacing: 14px;
+                    new-password := Field { label: "New password"; password: true; accepted => { save-password(self.text); self.text = ""; } }
+                    HorizontalLayout { alignment: start; Btn { text: "Save and log in"; primary: true; clicked => { save-password(new-password.text); new-password.text = ""; } } }
+                    Note { font-size: 14px; text: "Your password stays on this device, in the system's password store. It's sent only to your portal when you log in, never to anyone else on the internet."; }
+                }
+                List {
+                    if reports.length > 0: Row {
+                        label: reports[0].title;
+                        note: "Nothing has been sent. Read the report first.";
+                        mark: Theme.warn;
+                        Btn { text: "Read report"; clicked => { open-report(0); } }
+                    }
+                    Row { label: "Internet"; value: status.internet; }
+                    Row { label: "Portal"; value: status.portal; }
+                    if status.vpn != "": Row { label: "VPN"; value: status.vpn; }
+                    if status.vpn != "": Row { label: "Direct access to the portal"; value: status.direct; }
+                    Row { label: "Automatic login"; value: status.paused ? "Paused" : status.running ? "Running" : "Not running"; last: true; }
+                }
             }
-            if status.problem != "": Banner { title: status.problem; text: status.problem-text; }
-            if status.vpn-host != "": Panel {
-                CopyRow { label: "Address"; text: status.vpn-host; }
-                if status.vpn-ip != "": CopyRow { label: "IP address"; text: status.vpn-ip; }
-                CopyRow { label: "Port"; text: status.vpn-port; }
-            }
-            if status.vpn-portal != "": Buttons {
-                Btn { text: status.vpn-waiting ? (phone ? "I've done it, check again" : "I've added it, check again") : "Check again"; primary: true; clicked => { vpn-action(0, status.vpn, status.vpn-portal); } }
-                if status.vpn-waiting: Btn { text: "Don't use with this VPN"; clicked => { vpn-action(1, status.vpn, status.vpn-portal); } }
-            }
-            if status.vpn-portal != "" && saved != "": Note { text: saved; }
-            if status.needs-password: VerticalLayout {
-                spacing: 14px;
-                new-password := Field { label: "New password"; password: true; accepted => { save-password(self.text); self.text = ""; } }
-                HorizontalLayout { alignment: start; Btn { text: "Save and log in"; primary: true; clicked => { save-password(new-password.text); new-password.text = ""; } } }
-            }
-            if !status.needs-password && status.vpn-portal == "": VerticalLayout {
-                spacing: 6px;
-                Text { text: status.big; color: white; font-size: narrow ? 56px : 76px; font-weight: 300; letter-spacing: -1.5px; accessible-role: text; accessible-label: status.big + " " + status.caption; }
-                Note { text: status.caption; }
-            }
-            if status.left >= 0 && !status.needs-password && status.vpn-portal == "": Rectangle {
-                height: 12px;
-                border-radius: 6px;
-                background: Theme.raised;
-                Rectangle { x: 0; width: max(12px, parent.width * status.left); border-radius: 6px; background: Theme.rose; }
-            }
-            Panel {
-                Row { label: "Internet"; value: status.internet; }
-                Row { label: "Portal"; value: status.portal; }
-                if status.vpn != "": Row { label: "VPN"; value: status.vpn; }
-                if status.vpn != "": Row { label: "Direct access to the portal"; value: status.direct; }
-                Row { label: "Automatic login"; value: status.paused ? "Paused" : status.running ? "Running" : "Not running"; last: true; }
-            }
-            if !status.needs-password: Buttons {
-                if !status.running: Btn { text: "Start automatic login"; primary: true; clicked => { start-watcher(); } }
-                if status.running && !status.paused: Btn { text: "Log in now"; primary: true; clicked => { login-now(); } }
-                if status.running: Btn { text: status.paused ? "Resume" : "Pause"; primary: status.paused; clicked => { set-paused(!status.paused); } }
-            }
-            if error != "": Banner { text: error; }
         }
 
         if tab == Tab.networks: Page {
-            narrow: root.narrow;
+            gutter: root.gutter;
             Title { text: "Networks"; }
-            Note { text: "One profile for each Fortinet login page."; }
             if error != "": Banner { text: error; }
-            if networks.length > 0: Panel {
+            List {
                 for n[i] in networks: Row {
                     label: n.name;
                     note: n.portal;
-                    last: i == networks.length - 1;
                     Btn { text: "Edit"; accessible-label: "Edit " + n.name; clicked => { edit-network(n.name); } }
                     VerticalLayout { alignment: center; Switch { label: n.name; checked: n.enabled; toggled(on) => { toggle-network(n.name, on); } } }
                 }
             }
             HorizontalLayout { alignment: start; Btn { text: "Add a network"; primary: true; clicked => { add-network(); } } }
-        }
-
-        if tab == Tab.vpns: Page {
-            narrow: root.narrow;
-            Title { text: "VPNs"; }
-            Note { text: "Logins go straight through your Wi-Fi, past the VPN. Some VPNs block this until you add the portal to their exceptions."; }
-            if error != "": Banner { text: error; }
-            if vpns.length == 0: Note { text: "No VPN has been seen on your networks yet."; }
-            if vpns.length > 0: Panel {
+            Rectangle { height: 6px; }
+            Heading { text: "VPNs"; }
+            Note { text: vpns.length == 0 ? "No VPN has been seen on your networks yet. Logins go straight through your Wi-Fi, past a VPN." : "Logins go straight through your Wi-Fi, past the VPN. Some VPNs block this until you add the portal to their exceptions."; }
+            if vpns.length > 0: List {
                 for v[i] in vpns: Row {
                     label: v.vpn;
                     note: v.note;
@@ -256,13 +368,13 @@ export component AppWindow inherits Window {
         }
 
         if tab == Tab.edit: Page {
-            narrow: root.narrow;
+            gutter: root.gutter;
             Title { text: network.original; }
             if error != "": Banner { text: error; }
             Field { label: "Name"; text <=> network.name; }
             Field { label: "Portal address"; text <=> network.portal; }
             Field { label: "Username"; text <=> network.username; }
-            Note { text: "Changing the address or username means entering the password again."; font-size: 13.5px; }
+            Note { text: "Changing the address or username means entering the password again. Your password stays on this device, in the system's password store. It's sent only to your portal when you log in, never to anyone else on the internet."; font-size: 14px; }
             Field { label: "New password (leave empty to keep the saved one)"; password: true; text <=> password; }
             Field { label: "Session length in minutes"; text <=> network.session; }
             HorizontalLayout { alignment: start; Btn { text: advanced ? "Hide advanced settings" : "Show advanced settings"; clicked => { advanced = !advanced; } } }
@@ -275,7 +387,7 @@ export component AppWindow inherits Window {
                 Field { label: "Username field name"; hint: "Read from the page"; text <=> network.user-field; }
                 Field { label: "Password field name"; hint: "Read from the page"; text <=> network.password-field; }
                 Field { label: "Extra form fields"; hint: "zone=b; mode=191"; text <=> network.extra; }
-                Panel {
+                List {
                     Row {
                         label: "Allow an unencrypted portal";
                         note: "Others on the network could read your password.";
@@ -284,9 +396,9 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            Panel {
+            List {
                 CopyRow { label: "Share"; text: network.shared; }
-                Note { text: "Gives others these settings, without your username or password."; font-size: 13.5px; }
+                Note { text: "Gives others these settings, without your username or password."; font-size: 14px; }
             }
             Buttons {
                 Btn { text: "Save"; primary: true; clicked => { save-network(); } }
@@ -296,15 +408,24 @@ export component AppWindow inherits Window {
         }
 
         if tab == Tab.settings: Page {
-            narrow: root.narrow;
+            gutter: root.gutter;
             Title { text: "Settings"; }
             if error != "": Banner { text: error; }
+            VerticalLayout {
+                spacing: 6px;
+                Text { text: "Appearance"; color: Theme.text; font-size: 15px; font-weight: 600; }
+                HorizontalLayout { alignment: start; Choice { options: ["Match system", "Light", "Dark"]; chosen: look == Look.system ? 0 : look == Look.light ? 1 : 2; picked(i) => { set-look(i == 0 ? Look.system : i == 1 ? Look.light : Look.dark); } } }
+            }
+            List {
+                Row { label: "Use my system's colours"; note: "Changes at once."; last: true; Switch { label: "Use my system's colours"; checked: system-colors; toggled(on) => { set-system-colors(on); } } }
+            }
             if old-version: Banner { title: "The old version is still set to start"; text: "Both versions would log in. Open Task Scheduler and disable or delete the task named Fortinet Auto Login."; }
             Field { label: "Check website"; text <=> settings.check-url; }
             Field { label: "Seconds between checks"; text <=> settings.check-seconds; }
             Field { label: "Rejected logins before stopping"; text <=> settings.rejected; }
-            Panel {
+            List {
                 Row { label: "Notifications"; Switch { label: "Notifications"; checked: settings.notifications; toggled(on) => { settings.notifications = on; } } }
+                Row { label: "Tell me about crashes and problems"; note: "You can read each report and choose whether to send it."; Switch { label: "Tell me about crashes and problems"; checked: settings.reports; toggled(on) => { settings.reports = on; } } }
                 Row { label: start-label; note: "Changes at once."; last: true; Switch { label: start-label; checked: autostart; toggled(on) => { set-autostart(on); } } }
             }
             HorizontalLayout { alignment: start; Btn { text: advanced ? "Hide advanced settings" : "Show advanced settings"; clicked => { advanced = !advanced; } } }
@@ -317,12 +438,17 @@ export component AppWindow inherits Window {
                 Field { label: "Waits after network errors, in seconds"; text <=> settings.retry; }
                 Field { label: "Unknown pages before stopping"; text <=> settings.unexpected; }
                 Field { label: "Minutes between checks past a VPN"; text <=> settings.vpn-minutes; }
-                Panel {
+                List {
                     Row {
                         label: "Ask the check website past a VPN";
                         note: "Only when the VPN hides the login page. The website then sees your normal IP address.";
-                        last: true;
                         Switch { label: "Ask the check website past a VPN"; checked: settings.direct; toggled(on) => { settings.direct = on; } }
+                    }
+                    Row {
+                        label: "Detailed log";
+                        note: "Also notes every web request, to find the cause of a problem.";
+                        last: true;
+                        Switch { label: "Detailed log"; checked: settings.detailed-log; toggled(on) => { settings.detailed-log = on; } }
                     }
                 }
             }
@@ -333,25 +459,101 @@ export component AppWindow inherits Window {
             }
         }
 
-        if tab == Tab.log: Page {
-            narrow: root.narrow;
-            Title { text: "Log"; }
-            if log.length == 0: Note { text: "Nothing yet."; }
-            if log.length > 0: Panel {
-                for l[i] in log: Row { label: l.text; note: l.when; last: i == log.length - 1; }
+        if tab == Tab.activity: Page {
+            gutter: root.gutter;
+            Title { text: "Activity"; }
+            if error != "": Banner { text: error; }
+            List {
+                for h[i] in health: Row { label: h.name; note: h.detail + (h.since != "" ? " · " + h.since : ""); value: say(h.mark); mark: paint(h.mark); last: i == health.length - 1; }
             }
+            Rectangle { height: 6px; }
+            Heading { text: "Log"; }
+            Buttons {
+                Choice { options: ["Everything", "Problems"]; chosen: only-problems ? 1 : 0; picked(i) => { only-problems = i == 1; only-problems-changed(); } }
+                Btn { text: "Copy log"; clicked => { copy-log(); } }
+                if saved != "": Text { text: saved; color: Theme.soft; vertical-alignment: center; font-size: 15px; }
+            }
+            if log.length == 0: Note { text: only-problems ? "No problems." : "Nothing yet."; }
+            List {
+                for l[i] in log: Row { label: l.text; note: l.when; mark: l.mark == Mark.good ? transparent : paint(l.mark); last: i == log.length - 1; }
+            }
+            if log-folder != "": Note { font-size: 14px; text: "Log and crash files are in " + log-folder; }
         }
 
-        if tab == Tab.about: Page {
-            narrow: root.narrow;
-            Title { text: "About"; }
-            Note { text: "Fortinet Auto Login " + version + "\nLogs you back in to Wi-Fi that uses a FortiGate login page."; }
-            Note { text: "Licensed under CC BY 4.0. This project isn't affiliated with or endorsed by Fortinet, Inc. Fortinet and FortiGate are trademarks of Fortinet, Inc."; }
-            HorizontalLayout { alignment: start; AboutSlint { width: 200px; height: 150px; } }
+        if tab == Tab.report: Page {
+            gutter: root.gutter;
+            Title { text: report-headline; }
+            Note { text: "Sorry about that. This report can help fix it. Usernames, networks and addresses are left out, but read it before you send it: anyone can see issues on GitHub."; }
+            if error != "": Banner { text: error; }
+            Field { label: "Title"; text <=> report-title; }
+            Area { label: "Report"; text <=> report-text; tall: 300px; }
+            Buttons {
+                Btn { text: "Send on GitHub"; primary: true; enabled: report-title != ""; clicked => { send-report(); } }
+                Btn { text: "Copy report"; clicked => { copy-text(report-title + "\n\n" + report-text); saved = "Copied"; } }
+                Btn { text: "Don't send"; clicked => { decline-report(); } }
+                if saved != "": Text { text: saved; color: Theme.soft; vertical-alignment: center; font-size: 15px; }
+            }
+            Note { font-size: 14px; text: "GitHub opens in your browser with this text filled in. It's sent only when you submit it there, with your own account."; }
+        }
+
+        if tab == Tab.help: Page {
+            gutter: root.gutter;
+            Title { text: "Help"; }
+            if error != "": Banner { text: error; }
+            if reports.length > 0: Heading { text: "Waiting for you"; }
+            if reports.length > 0: List {
+                for r[i] in reports: Row {
+                    label: r.title;
+                    note: r.when + " · " + r.message;
+                    mark: Theme.warn;
+                    last: i == reports.length - 1;
+                    Btn { text: "Read report"; accessible-label: "Read report " + (i + 1); clicked => { open-report(i); } }
+                }
+            }
+            Heading { text: "Feedback"; }
+            Note { text: feedback-kind == Kind.idea ? "What would make this app better for you?" : feedback-kind == Kind.bug ? "What went wrong, and what did you expect instead?" : "Code, a design, a translation or a test on your network: say what you'd like to do."; }
+            HorizontalLayout { alignment: start; Choice { options: ["Idea", "Problem", "Contribute"]; chosen: feedback-kind == Kind.idea ? 0 : feedback-kind == Kind.bug ? 1 : 2; picked(i) => { feedback-kind = i == 0 ? Kind.idea : i == 1 ? Kind.bug : Kind.contribute; } } }
+            Field { label: "Title"; text <=> feedback-title; }
+            Area { label: "Details"; text <=> feedback-text; tall: 130px; }
+            List {
+                Row { label: "Include the app version and system"; last: true; Switch { label: "Include the app version and system"; checked: feedback-details; toggled(on) => { feedback-details = on; } } }
+            }
+            Buttons {
+                Btn { text: "Continue on GitHub"; primary: true; enabled: feedback-title != ""; clicked => { send-feedback(); } }
+                Btn { text: "Copy text"; enabled: feedback-title != "" || feedback-text != ""; clicked => { copy-text(feedback-title + "\n\n" + feedback-text); saved = "Copied"; } }
+                if saved != "": Text { text: saved; color: Theme.soft; vertical-alignment: center; font-size: 15px; }
+            }
+            Note { font-size: 14px; text: "GitHub opens in your browser with your text filled in. You submit it there with your own account, and anyone can read it. Don't include passwords."; }
+            Rectangle { height: 6px; }
+            Heading { text: "About"; }
+            Note { text: "Fortinet Auto Login " + version + ". Logs you back in to Wi-Fi that uses a FortiGate login page. Licensed under CC BY 4.0."; }
+            Note { text: "This project isn't affiliated with or endorsed by Fortinet, Inc. Fortinet and FortiGate are trademarks of Fortinet, Inc."; }
+            HorizontalLayout { alignment: start; AboutSlint { width: 170px; height: 120px; } }
+        }
+
+        if tab == Tab.welcome: Page {
+            gutter: narrow ? 18px : max(30px, (root.width - 600px) / 2);
+            top: narrow ? 28px : 48px;
+            HorizontalLayout { alignment: start; Image { width: 48px; height: 48px; source: @image-url("icon.svg"); } }
+            Title { text: "This app uses the internet"; }
+            Note { text: "It works in the background to keep you logged in. Here is everything it sends, so you can decide."; }
+            List {
+                Row { strong: true; label: "Asks whether the internet works"; note: "It regularly opens " + check-website + ". The request holds nothing about you, but that website sees your IP address, as any website does. You can choose another in the settings."; }
+                Row { strong: true; label: "Logs in to your portal"; note: "It sends your username and password only to the portal you approve, straight through your Wi-Fi, also while a VPN is on."; }
+                Row { strong: true; label: "Keeps your password on this device"; note: "It's stored in the system's password store, and never sent to the developer or anyone else on the internet."; }
+                Row { strong: true; label: "Sends nothing else"; note: "There are no analytics, adverts or accounts. If something goes wrong, you can read the report and choose whether to send it."; last: true; }
+            }
+            Text { text: "Are you comfortable with this?"; color: Theme.text; font-size: 17px; font-weight: 600; wrap: word-wrap; }
+            Buttons {
+                Btn { text: "Yes, continue"; primary: true; clicked => { agree(); } }
+                Btn { text: "No, quit the app"; clicked => { quit(); } }
+            }
+            if error != "": Banner { text: error; }
         }
 
         if tab == Tab.setup: Page {
-            narrow: root.narrow;
+            gutter: narrow ? 18px : 30px;
+            top: narrow ? 28px : 56px;
             HorizontalLayout {
                 alignment: center;
                 VerticalLayout {
@@ -364,7 +566,7 @@ export component AppWindow inherits Window {
                         Note { text: "Join the Wi-Fi first. Works with any standard FortiGate login page."; }
                         if error != "": Banner { text: error; }
                         HorizontalLayout { alignment: start; Btn { text: "Detect my portal"; primary: true; clicked => { detect(); } } }
-                        Panel {
+                        List {
                             Row { label: "BITS Pilani"; note: "Ready-made preset"; last: true; Btn { text: "Use"; accessible-label: "Use BITS Pilani"; clicked => { use-preset(); } } }
                         }
                         Field { label: "Or type the portal address, or paste a shared network"; hint: "https://fw.example.edu:1003"; text <=> address; accepted => { use-address(address); } }
@@ -384,7 +586,7 @@ export component AppWindow inherits Window {
                         spacing: 16px;
                         Title { text: "Is this your portal?"; }
                         Note { text: "Your password will only be sent to this address."; }
-                        Panel {
+                        List {
                             Row { label: "Address"; value: found.address; }
                             Row { label: "Certificate"; value: found.certificate; last: found.fingerprint == ""; }
                             if found.fingerprint != "": Row { label: "Fingerprint"; note: found.fingerprint; last: true; }
@@ -399,7 +601,7 @@ export component AppWindow inherits Window {
                     if step == Step.sign-in: VerticalLayout {
                         spacing: 16px;
                         Title { text: "Sign in details"; }
-                        Note { text: "Your password is kept in your system's password store."; }
+                        Note { text: "Your password stays on this device, in the system's password store. It's sent only to your portal when you log in, never to anyone else on the internet."; }
                         if error != "": Banner { text: error; }
                         Field { label: "Network name"; text <=> found.name; }
                         Field { label: "Username"; text <=> username; }
@@ -416,7 +618,7 @@ export component AppWindow inherits Window {
                         Title { text: done-title; }
                         Note { text: done-text; }
                         if error != "": Banner { text: error; }
-                        Panel {
+                        List {
                             Row { label: start-label; note: "Runs quietly in the background"; last: true; Switch { label: start-label; checked: autostart; toggled(on) => { autostart = on; } } }
                         }
                         HorizontalLayout { alignment: start; Btn { text: "Finish"; primary: true; clicked => { finish(); } } }
@@ -425,11 +627,10 @@ export component AppWindow inherits Window {
             }
         }
     }
-    if tab != Tab.setup && narrow: Rectangle {
-        background: Theme.side;
+    if tab != Tab.setup && tab != Tab.welcome && narrow: Rectangle {
+        Rectangle { y: 0; height: 1px; background: Theme.line; }
         HorizontalLayout {
-            padding: 4px;
-            for t in tabs: Tab-button { small: true; text: t.text; active: shows(t.tab); clicked => { open-tab(t.tab); } }
+            for t in tabs: Tab-button { small: true; text: t.text; icon: t.icon; dot: t.tab == Tab.help && reports.length > 0; active: shows(t.tab); clicked => { open-tab(t.tab); } }
         }
     }
     }

@@ -17,7 +17,11 @@ class App : Application() {
             NotificationChannel(Native.ALERTS, "Logins and problems", NotificationManager.IMPORTANCE_DEFAULT)
         )
         Native.app = this
-        Native.start(this, filesDir.path, !getProcessName().endsWith(":watcher"))
+        val screens = !getProcessName().endsWith(":watcher")
+        Native.start(this, filesDir.path, screens)
+        Crashes.watch(getProcessName())
+        // One process is enough, or both would report the same crash.
+        if (screens) runCatching { Crashes.collect(this) }
         Networks(this).watch()
     }
 }

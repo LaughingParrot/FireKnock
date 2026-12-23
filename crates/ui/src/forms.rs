@@ -1,7 +1,11 @@
 //! Turns settings and state into what the window shows, and back.
-use crate::{NetworkForm, SettingsForm, StatusView, VpnRow};
+use crate::{HealthRow, LogLine, Mark, NetworkForm, ReportRow, SettingsForm, StatusView, Tone, VpnRow};
 use fortinet_core::vpn::{Memory, Permission};
 use fortinet_core::config::{Config, Profile};
+use fortinet_core::crash::Crash;
+use fortinet_core::health::{Check, Health};
+use fortinet_core::log::{Entry, Level, Part};
+use fortinet_core::report;
 use fortinet_core::store::{State, duration};
 use slint::SharedString;
 use std::collections::BTreeMap;
@@ -29,6 +33,8 @@ pub fn settings(c: &Config) -> SettingsForm {
         vpn_minutes: c.timing.vpn_check_minutes.to_string().into(),
         direct: c.check.direct,
         notifications: c.notifications,
+        reports: c.problem_reports,
+        detailed_log: c.detailed_log,
     }
 }
 
@@ -47,6 +53,8 @@ pub fn apply_settings(c: &mut Config, f: &SettingsForm) -> Result<(), String> {
     new.timing.vpn_check_minutes = number(&f.vpn_minutes, "Minutes between checks past a VPN")?;
     new.check.direct = f.direct;
     new.notifications = f.notifications;
+    new.problem_reports = f.reports;
+    new.detailed_log = f.detailed_log;
     new.validate()?;
     *c = new;
     Ok(())
@@ -112,12 +120,73 @@ pub fn apply_network(c: &mut Config, f: &NetworkForm) -> Result<(Profile, Profil
     Ok((old, changed))
 }
 
-fn sentence(text: &str) -> String {
+fn capital(text: &str) -> String {
     let mut letters = text.chars();
-    match letters.next() {
-        Some(first) => format!("{}{}.", first.to_uppercase(), letters.as_str().trim_end_matches('.')),
-        None => String::new(),
+    letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect())
+}
+
+fn sentence(text: &str) -> String {
+    if text.is_empty() { String::new() } else { capital(text.trim_end_matches('.')) + "." }
+}
+
+fn ago(time: u64, now: u64) -> String {
+    match now.saturating_sub(time) {
+        0..60 => "just now".into(),
+        s @ 60..172_800 => format!("{} ago", duration(s)),
+        s => format!("{} days ago", s / 86_400),
     }
+}
+
+/// Every part of the app and how it's doing. `broken` says why the settings
+/// can't be read, if they can't.
+pub fn health(checks: &BTreeMap<Part, Check>, running: bool, broken: Option<&str>, now: u64) -> Vec<HealthRow> {
+    let names = [
+        (Part::App, "Automatic login"),
+        (Part::Internet, "Internet"),
+        (Part::Portal, "Login page"),
+        (Part::Login, "Login"),
+        (Part::Adapter, "Network adapter"),
+        (Part::Vpn, "VPN"),
+        (Part::Passwords, "Password store"),
+        (Part::Settings, "Settings"),
+        (Part::Storage, "Files"),
+        (Part::Notifications, "Notifications"),
+    ];
+    let row = |(part, name): (Part, &str)| {
+        let mut row = HealthRow { name: name.into(), detail: "Not used yet".into(), since: "".into(), mark: Mark::Idle };
+        if part == Part::Settings && let Some(why) = broken {
+            (row.mark, row.detail) = (Mark::Failed, sentence(why).into());
+        } else if !running {
+            // What the watcher said before it ended says nothing about now.
+            row.detail = if part == Part::App { "Not running" } else { "Checked while automatic login runs" }.into();
+        } else if let Some(c) = checks.get(&part) {
+            row.mark = match c.health {
+                Health::Good => Mark::Good,
+                Health::Idle => Mark::Idle,
+                Health::Attention => Mark::Attention,
+                Health::Failed => Mark::Failed,
+            };
+            (row.detail, row.since) = (capital(&c.detail).into(), format!("since {}", ago(c.since, now)).replace("since just now", "just now").into());
+        }
+        row
+    };
+    names.into_iter().map(row).collect()
+}
+
+pub fn log(entries: Vec<Entry>, only_problems: bool, now: u64) -> Vec<LogLine> {
+    let line = |e: Entry| {
+        let mark = match e.level {
+            Level::Debug | Level::Info => Mark::Good,
+            Level::Warn => Mark::Attention,
+            Level::Error => Mark::Failed,
+        };
+        LogLine { when: format!("{} · {}", capital(&ago(e.time, now)), capital(e.part.name())).into(), text: capital(&e.text).into(), mark }
+    };
+    entries.into_iter().filter(|e| !only_problems || e.level >= Level::Warn).take(150).map(line).collect()
+}
+
+pub fn reports(waiting: &[Crash], now: u64) -> Vec<ReportRow> {
+    waiting.iter().map(|c| ReportRow { title: report::headline(c).into(), when: capital(&ago(c.time, now)).into(), message: c.message.as_str().into() }).collect()
 }
 
 /// Accepts an address with or without `https://` and drops any path.
@@ -169,6 +238,18 @@ fn ask(v: &mut StatusView, c: &Config, vpn: &str, advice: Option<&str>, memory: 
 }
 
 pub fn status(c: &Config, state: Option<&State>, memory: &Memory, running: bool, paused: bool, now: u64) -> StatusView {
+    let mut v = view(c, state, memory, running, paused, now);
+    v.tone = if !v.problem.is_empty() {
+        Tone::Clay
+    } else if !running || paused || matches!(v.line.as_str(), "Offline" | "No Wi-Fi") {
+        Tone::Off
+    } else {
+        Tone::Court
+    };
+    v
+}
+
+fn view(c: &Config, state: Option<&State>, memory: &Memory, running: bool, paused: bool, now: u64) -> StatusView {
     let empty = State::default();
     let s = state.filter(|_| running).unwrap_or(&empty);
     let profile = s.profile.as_deref().and_then(|n| c.profile(n)).or_else(|| c.profiles.iter().find(|p| p.enabled));
@@ -259,6 +340,36 @@ mod tests {
         apply_settings(&mut c, &s).unwrap();
         apply_network(&mut c, &n).unwrap();
         assert_eq!(c, config());
+    }
+
+    #[test]
+    fn health_is_only_shown_while_it_is_true() {
+        let mut checks = BTreeMap::new();
+        checks.insert(Part::App, Check { health: Health::Good, detail: "Running".into(), since: 0 });
+        checks.insert(Part::Internet, Check { health: Health::Failed, detail: "no answer in time".into(), since: 100 });
+        let rows = health(&checks, true, None, 4000);
+        assert_eq!(rows.iter().map(|r| r.mark).collect::<Vec<_>>()[..3], [Mark::Good, Mark::Failed, Mark::Idle]);
+        assert_eq!((rows[1].detail.as_str(), rows[1].since.as_str()), ("No answer in time", "since 1 h 5 min ago"));
+        let rows = health(&checks, false, Some("line 2 is wrong"), 4000);
+        assert!(rows.iter().all(|r| (r.mark == Mark::Failed) == (r.name == "Settings")), "{rows:?}");
+        let _ = health(&checks, true, None, u64::MAX);
+    }
+
+    #[test]
+    fn the_log_can_show_only_problems() {
+        let entry = |level, text: &str| Entry { time: 5, level, program: "watcher".into(), part: Part::Login, text: text.into() };
+        let all = || vec![entry(Level::Error, "é broke"), entry(Level::Info, "fine"), entry(Level::Warn, "")];
+        assert_eq!(log(all(), false, 5)[0], LogLine { when: "Just now · Login".into(), text: "É broke".into(), mark: Mark::Failed });
+        assert_eq!((log(all(), false, 9).len(), log(all(), true, 9).len()), (3, 2));
+    }
+
+    #[test]
+    fn the_colour_says_who_must_act() {
+        let tone = |st: &str, running, paused| status(&config(), Some(&State { status: st.into(), ..State::default() }), &Memory::default(), running, paused, 0).tone;
+        for (st, want) in [("online", Tone::Court), ("", Tone::Court), ("offline", Tone::Off), ("no wifi", Tone::Off), ("rejected", Tone::Clay), ("certificate", Tone::Clay)] {
+            assert_eq!(tone(st, true, false), want, "{st}");
+        }
+        assert_eq!((tone("rejected", false, false), tone("online", true, true)), (Tone::Off, Tone::Off));
     }
 
     #[test]

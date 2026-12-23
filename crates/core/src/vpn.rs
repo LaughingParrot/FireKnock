@@ -64,7 +64,7 @@ pub fn remember(store: &Store, p: &Profile) {
     if memory != before
         && let Err(e) = store.save_memory(&memory)
     {
-        store.log(&format!("couldn't remember this network: {e}"));
+        store.error(crate::log::Part::Storage, &format!("couldn't remember this network: {e}"));
     }
 }
 

@@ -24,6 +24,7 @@ fn a_blocking_vpn_until_the_exception_works() {
     let (online, hidden) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let url = portal(online.clone(), hidden.clone(), Arc::new(std::sync::Mutex::new("right-one")));
     let store = Store::open().unwrap();
+    store.set_agreed().unwrap();
     let mut config = Config { notifications: false, ..Config::default() };
     config.check.url = format!("{url}/check");
     config.timing.check_seconds = 5;
@@ -62,7 +63,7 @@ fn a_blocking_vpn_until_the_exception_works() {
     wait(&ui, "a login past the VPN", move |ui| o.load(Ordering::SeqCst) && ui.get_status().line == "Online");
     wait(&ui, "the warning to go", |ui| ui.get_status().problem.is_empty() && ui.get_status().direct == "Available");
 
-    press(&ui, "VPNs");
+    press(&ui, "Networks");
     wait(&ui, "the VPN list", |ui| ui.get_vpns().row_count() == 1);
     assert_eq!(ui.get_vpns().row_data(0).unwrap().note, "Works with Test");
 
@@ -71,7 +72,7 @@ fn a_blocking_vpn_until_the_exception_works() {
     wait(&ui, "the VPN to disconnect", |ui| ui.get_status().vpn.is_empty());
     assert_eq!(ui.get_status().line, "Online");
 
-    press(&ui, "VPNs");
+    press(&ui, "Networks");
     press(&ui, "Reset TestVPN");
     wait(&ui, "an empty VPN list", |ui| ui.get_vpns().row_count() == 0);
 }

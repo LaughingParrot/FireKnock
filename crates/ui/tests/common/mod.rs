@@ -1,4 +1,5 @@
 //! A fake portal, and ways to press the window's buttons.
+#![allow(dead_code)] // not every test uses all of it
 use fortinet_ui::AppWindow;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::{ComponentHandle, Timer, TimerMode};

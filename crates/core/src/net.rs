@@ -47,7 +47,7 @@ pub fn adapters() -> Vec<Adapter> {
             gateway: i.gateway.as_ref().is_some_and(|g| !g.ipv4.is_empty()),
             ipv4: i.ipv4.iter().map(|n| n.addr()).collect(),
             label: i.friendly_name.clone().unwrap_or_else(|| i.name.clone()),
-            dns: i.dns_servers,
+            dns: dns_servers(&i.dns_servers, announced_dns(&i.name), i.gateway.as_ref().map(|g| g.ipv4.as_slice()).unwrap_or_default()),
             name: i.name,
         })
         .collect();
@@ -56,6 +56,43 @@ pub fn adapters() -> Vec<Adapter> {
         all.push(Adapter { index: 0, name: label.clone(), about: label.to_lowercase(), label, physical: false, vpn: true, gateway: false, router: None, ipv4: vec![], dns: vec![] });
     }
     all
+}
+
+/// The servers to ask past a VPN. Some VPNs, such as Cloudflare WARP, set every
+/// adapter's server to one of their own on this device, which can't be reached
+/// through the Wi-Fi. Then the server the network announced is used, or the
+/// router, which usually answers too.
+#[cfg(not(target_os = "android"))]
+fn dns_servers(set: &[IpAddr], announced: Vec<IpAddr>, routers: &[Ipv4Addr]) -> Vec<IpAddr> {
+    let mut all: Vec<IpAddr> = Vec::new();
+    for ip in set.iter().copied().chain(announced).chain(routers.iter().map(|r| IpAddr::V4(*r))) {
+        if !ip.is_loopback() && !ip.is_unspecified() && !all.contains(&ip) {
+            all.push(ip);
+        }
+    }
+    all
+}
+
+/// The DNS servers a Wi-Fi network gave when the computer joined it.
+#[cfg(windows)]
+fn announced_dns(adapter: &str) -> Vec<IpAddr> {
+    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    let wide = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let key = wide(&format!("SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\{adapter}"));
+    let mut text = [0u16; 512];
+    let mut size = size_of_val(&text) as u32;
+    // SAFETY: both names end with a zero, and `size` is the buffer's size in bytes.
+    let result = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), wide("DhcpNameServer").as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), text.as_mut_ptr().cast(), &mut size) };
+    if result != 0 {
+        return vec![];
+    }
+    let text = String::from_utf16_lossy(&text[..(size as usize / 2).min(text.len())]);
+    text.trim_end_matches('\0').split([' ', ',']).filter_map(|ip| ip.parse().ok()).collect()
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
+fn announced_dns(_: &str) -> Vec<IpAddr> {
+    vec![]
 }
 
 /// For tests, and only in debug builds: the file named by `FORTINET_TEST_VPN`
@@ -153,8 +190,9 @@ pub fn resolve(host: &str, adapter: Option<&Adapter>, timeout: Duration) -> io::
         return Ok((host, 0).to_socket_addrs()?.map(|a| a.ip()).collect());
     };
     let mut last = io::Error::new(io::ErrorKind::NotFound, "this adapter has no IPv4 DNS server");
-    for server in adapter.dns.iter().filter(|d| d.is_ipv4()).take(2) {
-        match query(host, SocketAddr::new(*server, 53), adapter, timeout / 2) {
+    let servers: Vec<_> = adapter.dns.iter().filter(|d| d.is_ipv4()).take(3).collect();
+    for server in &servers {
+        match query(host, SocketAddr::new(**server, 53), adapter, timeout / servers.len() as u32) {
             Ok(found) if !found.is_empty() => return Ok(found),
             Ok(_) => last = io::Error::new(io::ErrorKind::NotFound, "host name not found"),
             Err(e) => last = e,
@@ -240,6 +278,17 @@ fn answers(p: &[u8], id: u16) -> Option<Vec<IpAddr>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn a_vpns_own_dns_server_is_not_asked_past_it() {
+        let ip = |t: &str| t.parse::<IpAddr>().unwrap();
+        let router = [Ipv4Addr::new(192, 168, 29, 1)];
+        // As Cloudflare WARP sets it.
+        assert_eq!(dns_servers(&[ip("127.0.2.2"), ip("::1")], vec![ip("172.24.2.71")], &router), [ip("172.24.2.71"), ip("192.168.29.1")]);
+        assert_eq!(dns_servers(&[ip("192.168.29.1")], vec![ip("192.168.29.1")], &router), [ip("192.168.29.1")]);
+        assert!(dns_servers(&[ip("0.0.0.0")], vec![], &[]).is_empty());
+    }
 
     #[test]
     fn reads_dns_replies() {

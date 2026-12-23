@@ -16,7 +16,8 @@ url = "2.5.9"
 
 [target."cfg(not(target_os = \"android\"))".dependencies]
 auto-launch = "0.6.1"
-slint = { version = "1.19.1", default-features = false, features = ["backend-winit", "renderer-software", "accessibility"] }
+slint = { version = "1.19.1", default-features = false, features = ["backend-winit", "renderer-software", "accessibility", "unstable-winit-030"] }
+webbrowser = "1.2.8"
 
 # Loads the font library when the app starts, so building needs no system packages.
 [target."cfg(target_os = \"linux\")".dependencies]

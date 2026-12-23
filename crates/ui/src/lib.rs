@@ -1,6 +1,7 @@
 //! The window. It edits settings and shows what the watcher is doing. Checks,
 //! logins and passwords belong to the watcher program.
 pub mod forms;
+pub mod palette;
 #[cfg(not(target_os = "android"))]
 mod watcher;
 #[cfg(target_os = "android")]
@@ -9,19 +10,23 @@ pub mod watcher;
 
 slint::include_modules!();
 
-use fortinet_core::config::{Config, Profile};
+use fortinet_core::config::{Config, Profile, Theme as Choice};
+use fortinet_core::crash::{self, Crash};
 use fortinet_core::http::{Client, Cookies, NetError};
+use fortinet_core::log::{Level, Part};
 use fortinet_core::login::Online;
 use fortinet_core::portal::parse_form;
-use fortinet_core::store::{Store, VpnAction, VpnRequest, duration, now};
-use fortinet_core::vpn;
+use fortinet_core::report::{self, Decision, Feedback};
+use fortinet_core::store::{Store, VpnAction, VpnRequest, now};
+use fortinet_core::{health, log, vpn};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 use url::Url;
 
 const SHOW: &str = "show-window";
+const PROGRAM: &str = "window";
 
 pub fn preset() -> Profile {
     toml::from_str(include_str!("../../../presets/bits-pilani.toml")).expect("the preset is tested")
@@ -32,8 +37,14 @@ pub fn start_in_background() -> Result<(), String> {
     watcher::start()
 }
 
+/// Opens the window. If that fails, the user finds out through the watcher.
 pub fn run() -> Result<(), String> {
     let store = Store::open()?;
+    crash::catch(&store.dir, PROGRAM);
+    open(&store).inspect_err(|e| crash::problem(&store.dir, PROGRAM, Part::Window, &format!("couldn't open the window: {e}")))
+}
+
+fn open(store: &Store) -> Result<(), String> {
     // Android itself keeps to one window.
     #[cfg(not(target_os = "android"))]
     let lock = std::fs::File::create(store.dir.join("window.lock")).map_err(|e| e.to_string())?;
@@ -42,23 +53,96 @@ pub fn run() -> Result<(), String> {
         // Bring the open window forward instead.
         return std::fs::write(store.dir.join(SHOW), "").map_err(|e| e.to_string());
     }
+    let _session = crash::Session::start(&store.dir, PROGRAM);
     let ui = AppWindow::new().map_err(|e| e.to_string())?;
     // The watcher may have crashed, or an update may have ended it.
-    if watcher::autostart() && !store.watcher_running() && store.config().is_ok_and(|c| !c.profiles.is_empty()) {
+    if store.agreed() && watcher::autostart() && !store.watcher_running() && store.config().is_ok_and(|c| !c.profiles.is_empty()) {
         let _ = watcher::start(); // if this fails, the window shows that it's off
     }
-    let _timer = connect(&ui, store);
-    ui.run().map_err(|e| e.to_string())
+    let _timer = connect(&ui, store.clone());
+    // Android watches for freezes itself, and stops hidden windows.
+    #[cfg(not(target_os = "android"))]
+    crash::watch_for_freezes(PROGRAM, Duration::from_secs(60));
+    ui.run().map_err(|e| e.to_string())?;
+    store.info(Part::Window, "closed");
+    Ok(())
+}
+
+/// Colours the window as chosen. The title bar and Android's own bars don't
+/// follow by themselves.
+fn paint(ui: &AppWindow, choice: Choice) {
+    use slint::language::ColorScheme;
+    #[allow(unused_mut)]
+    let mut scheme = match choice {
+        Choice::System => ColorScheme::Unknown,
+        Choice::Light => ColorScheme::Light,
+        Choice::Dark => ColorScheme::Dark,
+    };
+    #[cfg(not(target_os = "android"))]
+    {
+        use slint::winit_030::{WinitWindowAccessor, winit::window::Theme as Bar};
+        let bar = match choice {
+            Choice::System => None,
+            Choice::Light => Some(Bar::Light),
+            Choice::Dark => Some(Bar::Dark),
+        };
+        thread_local!(static LAST: std::cell::Cell<Option<Choice>> = const { std::cell::Cell::new(None) });
+        let now = ui.window().with_winit_window(|w| {
+            if LAST.replace(Some(choice)) != Some(choice) {
+                w.set_theme(bar);
+            }
+            w.theme()
+        });
+        // Slint can still remember an earlier choice as the system's.
+        if choice == Choice::System {
+            scheme = match now.flatten() {
+                Some(Bar::Dark) => ColorScheme::Dark,
+                Some(Bar::Light) => ColorScheme::Light,
+                None => ColorScheme::Unknown,
+            };
+        }
+    }
+    let theme = ui.global::<Theme>();
+    if theme.get_choice() != scheme {
+        theme.set_choice(scheme);
+    }
+    let seed = if ui.get_system_colors() { theme.get_seed() } else { palette::COURT };
+    let c = palette::derive(seed, theme.get_dark());
+    if theme.get_bg() != c.bg || theme.get_court() != c.court || theme.get_accent() != c.accent {
+        theme.set_bg(c.bg);
+        theme.set_raised(c.raised);
+        theme.set_line(c.line);
+        theme.set_edge(c.edge);
+        theme.set_text(c.text);
+        theme.set_soft(c.soft);
+        theme.set_accent(c.accent);
+        theme.set_court(c.court);
+        theme.set_pill(c.pill);
+        theme.set_off(c.off);
+    }
+    #[cfg(target_os = "android")]
+    watcher::color_bars(theme.get_dark());
 }
 
 /// Shows an error on the current page, or runs `then`.
-fn report<T>(ui: &AppWindow, result: Result<T, String>, then: impl FnOnce(T)) {
+fn show_result<T>(ui: &AppWindow, result: Result<T, String>, then: impl FnOnce(T)) {
     match result {
         Ok(v) => {
             ui.set_error("".into());
             then(v);
         }
-        Err(e) => ui.set_error(e.into()),
+        Err(e) => {
+            log::note(Level::Warn, Part::Window, &format!("shown to the user: {e}"));
+            ui.set_error(e.into());
+        }
+    }
+}
+
+/// Puts a list in the window only if it changed. Redrawing the same list would
+/// take the focus off its buttons.
+fn put<T: Clone + PartialEq + 'static>(old: ModelRc<T>, new: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
+    if old.iter().collect::<Vec<_>>() != new {
+        set(ModelRc::new(VecModel::from(new)));
     }
 }
 
@@ -72,14 +156,19 @@ fn background<T: Send + 'static>(ui: &AppWindow, work: impl FnOnce() -> T + Send
 }
 
 fn refresh(ui: &AppWindow, store: &Store) {
+    crash::beat("showing the window");
+    paint(ui, choice(ui.get_look())); // the system's colours can change
     if std::fs::remove_file(store.dir.join(SHOW)).is_ok() {
         ui.window().set_minimized(false);
         let _ = ui.show();
     }
     // The file can break, and be repaired, while the window is open.
     let ours = ui.get_error().contains(&store.config_path().display().to_string());
-    match store.config() {
-        Err(e) if ui.get_tab() != Tab::Setup => ui.set_error(e.into()),
+    let settings = store.config();
+    let broken = settings.as_ref().err().cloned();
+    put(ui.get_reports(), forms::reports(&waiting(store, &settings), now()), |m| ui.set_reports(m));
+    match settings {
+        Err(e) if !matches!(ui.get_tab(), Tab::Setup | Tab::Welcome) => ui.set_error(e.into()),
         Ok(_) if ours => ui.set_error("".into()),
         _ => {}
     }
@@ -88,21 +177,56 @@ fn refresh(ui: &AppWindow, store: &Store) {
             let config = store.config().unwrap_or_default();
             ui.set_status(forms::status(&config, store.state().as_ref(), &store.memory(), store.watcher_running(), store.paused(), now()));
         }
-        Tab::Vpns => {
-            let list = forms::vpns(&store.config().unwrap_or_default(), &store.memory());
-            // Redrawing an unchanged list would take the focus off its buttons.
-            if ui.get_vpns().iter().collect::<Vec<_>>() != list {
-                ui.set_vpns(ModelRc::new(VecModel::from(list)));
-            }
-        }
-        Tab::Log => {
-            let time = now();
-            let ago = |t: u64| if time.saturating_sub(t) < 60 { "Just now".into() } else { format!("{} ago", duration(time - t)) };
-            let lines: Vec<_> = store.recent_log(100).into_iter().map(|(t, m)| LogLine { when: ago(t).into(), text: m.into() }).collect();
-            ui.set_log(ModelRc::new(VecModel::from(lines)));
+        Tab::Networks => put(ui.get_vpns(), forms::vpns(&store.config().unwrap_or_default(), &store.memory()), |m| ui.set_vpns(m)),
+        Tab::Activity => {
+            put(ui.get_health(), forms::health(&health::load(&store.dir), store.watcher_running(), broken.as_deref(), now()), |m| ui.set_health(m));
+            put(ui.get_log(), forms::log(log::recent(&store.dir, 1000), ui.get_only_problems(), now()), |m| ui.set_log(m));
         }
         _ => {}
     }
+}
+
+fn choice(look: Look) -> Choice {
+    match look {
+        Look::System => Choice::System,
+        Look::Light => Choice::Light,
+        Look::Dark => Choice::Dark,
+    }
+}
+
+/// Crashes and problems to ask about. None if the user turned that off.
+fn waiting(store: &Store, settings: &Result<Config, String>) -> Vec<Crash> {
+    type Read = (std::path::PathBuf, [Option<SystemTime>; 2], Instant, Vec<Crash>);
+    thread_local!(static LAST: RefCell<Option<Read>> = const { RefCell::new(None) });
+    if settings.as_ref().is_ok_and(|c| !c.problem_reports) {
+        return vec![];
+    }
+    let changed = report::changed_at(&store.dir);
+    LAST.with_borrow_mut(|last| {
+        // Now and then anyway, in case a file was still being written.
+        if let Some((dir, at, read, list)) = last
+            && *dir == store.dir
+            && *at == changed
+            && read.elapsed() < Duration::from_secs(15)
+        {
+            return list.clone();
+        }
+        let list = report::pending(&store.dir);
+        *last = Some((store.dir.clone(), changed, Instant::now(), list.clone()));
+        list
+    })
+}
+
+/// Opens GitHub with an issue filled in.
+fn open_issue(ui: &AppWindow, title: &str, text: &str) -> Result<(), String> {
+    let (link, cut) = report::issue_link(title, text);
+    if cut {
+        ui.invoke_copy_text(text.into());
+    }
+    watcher::open_link(&link).map_err(|e| format!("Couldn't open your browser: {e}. You can copy the text and send it another way."))?;
+    log::note(Level::Info, Part::Window, "opened GitHub with a filled-in issue");
+    ui.set_saved(if cut { "GitHub opened. The text was too long for the link, so paste it there from your clipboard." } else { "GitHub opened in your browser. Submit it there to send it." }.into());
+    Ok(())
 }
 
 fn show_networks(ui: &AppWindow, config: &Config) {
@@ -115,7 +239,7 @@ fn open_tab(ui: &AppWindow, store: &Store, tab: Tab) {
     ui.set_password("".into());
     ui.set_advanced(false);
     ui.set_tab(tab);
-    report(ui, store.config(), |c| {
+    show_result(ui, store.config(), |c| {
         show_networks(ui, &c);
         if tab == Tab::Settings {
             ui.set_settings(forms::settings(&c));
@@ -246,6 +370,22 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
     let made: Rc<RefCell<Option<String>>> = Rc::default();
     // The network someone shared, if the setup started from one.
     let shared: Rc<RefCell<Option<Profile>>> = Rc::default();
+    // The crash or problem whose report is open.
+    let reading: Rc<RefCell<Option<Crash>>> = Rc::default();
+    let config = store.config().unwrap_or_default();
+    ui.set_system_colors(config.system_colors);
+    ui.set_check_website(Url::parse(&config.check.url).ok().and_then(|u| u.host_str().map(Into::into)).unwrap_or_default());
+    let look = match config.theme {
+        Choice::System => Look::System,
+        Choice::Light => Look::Light,
+        Choice::Dark => Look::Dark,
+    };
+    ui.set_look(look);
+    paint(ui, choice(look));
+    if !cfg!(target_os = "android") {
+        // Only this computer's own apps can open them on a phone.
+        ui.set_log_folder(store.dir.display().to_string().into());
+    }
 
     // Gives each callback its own handles to the window and the store.
     macro_rules! on {
@@ -259,8 +399,8 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
     }
 
     on!(on_open_tab, |ui, store, tab| open_tab(&ui, &store, tab));
-    on!(on_login_now, |ui, store| report(&ui, store.request_login(), |()| ()));
-    on!(on_set_paused, |ui, store, on| report(&ui, store.set_paused(on), |()| refresh(&ui, &store)));
+    on!(on_login_now, |ui, store| show_result(&ui, store.request_login(), |()| ()));
+    on!(on_set_paused, |ui, store, on| show_result(&ui, store.set_paused(on), |()| refresh(&ui, &store)));
     on!(on_vpn_action, |ui, store, action, name, portal| {
         let r = VpnRequest { action: [VpnAction::CheckAgain, VpnAction::DontUse, VpnAction::Forget][action as usize], vpn: name.into(), portal: portal.into() };
         let result = if store.watcher_running() {
@@ -271,7 +411,7 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
             memory.forget(&r.vpn, &r.portal);
             store.save_memory(&memory)
         };
-        report(&ui, result, |()| {
+        show_result(&ui, result, |()| {
             if r.action == VpnAction::CheckAgain {
                 ui.set_saved("Checking. This message goes away once the portal can be reached.".into());
             }
@@ -279,15 +419,15 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
     });
     on!(on_start_watcher, |ui, store| {
         let result = store.set_paused(false).and_then(|()| watcher::start());
-        report(&ui, result, |()| refresh(&ui, &store));
+        show_result(&ui, result, |()| refresh(&ui, &store));
     });
     on!(on_save_password, |ui, store, password| {
         let name = store.state().and_then(|s| s.profile).unwrap_or_default();
-        background(&ui, move || watcher::set_password(&name, &password), |ui, r| report(&ui, r, |()| ()));
+        background(&ui, move || watcher::set_password(&name, &password), |ui, r| show_result(&ui, r, |()| ()));
     });
-    on!(on_toggle_network, |ui, store, name, on| report(&ui, set_enabled(&store, &name, on), |c| show_networks(&ui, &c)));
+    on!(on_toggle_network, |ui, store, name, on| show_result(&ui, set_enabled(&store, &name, on), |c| show_networks(&ui, &c)));
     on!(on_edit_network, |ui, store, name| {
-        report(&ui, store.config().and_then(|c| c.profile(&name).cloned().ok_or("This network was removed.".into())), |p| {
+        show_result(&ui, store.config().and_then(|c| c.profile(&name).cloned().ok_or("This network was removed.".into())), |p| {
             open_tab(&ui, &store, Tab::Edit);
             ui.set_network(forms::network(&p));
         });
@@ -306,7 +446,7 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
             }
             if old.credential_key().ok() == new.credential_key().ok() { Ok(()) } else { watcher::forget(&old.portal, &old.username) }
         });
-        report(&ui, result, |()| open_tab(&ui, &store, Tab::Networks));
+        show_result(&ui, result, |()| open_tab(&ui, &store, Tab::Networks));
     });
     on!(on_remove_network, |ui, store, name| {
         let result = watcher::remove(&name);
@@ -314,7 +454,7 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
         if store.config().is_ok_and(|c| c.profile(&name).is_none()) {
             open_tab(&ui, &store, Tab::Networks);
         }
-        report(&ui, result, |()| ());
+        show_result(&ui, result, |()| ());
     });
     on!(on_save_settings, |ui, store| {
         ui.set_saved("".into());
@@ -322,13 +462,85 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
             forms::apply_settings(&mut c, &ui.get_settings())?;
             store.save_config(&c)
         });
-        report(&ui, result, |()| ui.set_saved("Saved".into()));
+        show_result(&ui, result, |()| ui.set_saved("Saved".into()));
     });
     on!(on_default_settings, |ui, _store| {
         ui.set_settings(forms::settings(&Config::default()));
         ui.set_saved("Press Save to keep these".into());
     });
-    on!(on_set_autostart, |ui, _store, on| report(&ui, watcher::set_autostart(on), |()| ui.set_autostart(on)));
+    on!(on_set_autostart, |ui, _store, on| show_result(&ui, watcher::set_autostart(on), |()| ui.set_autostart(on)));
+
+    on!(on_set_look, |ui, store, look| {
+        ui.set_look(look);
+        paint(&ui, choice(look));
+        let result = store.config().and_then(|mut c| {
+            c.theme = choice(look);
+            store.save_config(&c)
+        });
+        show_result(&ui, result, |()| ());
+    });
+    on!(on_set_system_colors, |ui, store, on| {
+        ui.set_system_colors(on);
+        paint(&ui, choice(ui.get_look()));
+        let result = store.config().and_then(|mut c| {
+            c.system_colors = on;
+            store.save_config(&c)
+        });
+        show_result(&ui, result, |()| ());
+    });
+    on!(on_agree, |ui, store| show_result(&ui, store.set_agreed(), |()| first_page(&ui, &store)));
+    on!(on_quit, |_ui, store| {
+        // Someone who says no wants nothing running behind their back either.
+        let _ = watcher::set_autostart(false);
+        if store.watcher_running() {
+            let _ = store.request_stop();
+        }
+        let _ = slint::quit_event_loop();
+    });
+    on!(on_only_problems_changed, |ui, store| refresh(&ui, &store));
+    on!(on_copy_log, |ui, store| {
+        let lines: Vec<_> = log::recent(&store.dir, 1000).iter().rev().map(|e| format!("{} {} {}/{} {}", log::stamp(e.time), e.level.name(), e.program, e.part.name(), e.text)).collect();
+        // The log is copied to give it to someone else.
+        let text = format!("Fortinet Auto Login {} on {}\n{}", env!("CARGO_PKG_VERSION"), crash::system(), lines.join("\n"));
+        ui.invoke_copy_text(report::clean(&text, &store.config().unwrap_or_default()).into());
+        ui.set_saved("Copied, without names and addresses".into());
+    });
+    {
+        let reading = reading.clone();
+        on!(on_open_report, |ui, store, index| {
+            let settings = store.config();
+            let Some(c) = waiting(&store, &settings).into_iter().nth(index as usize) else { return };
+            let (title, text) = report::draft(&c, &settings.unwrap_or_default());
+            open_tab(&ui, &store, Tab::Report);
+            ui.set_report_headline(report::headline(&c).into());
+            ui.set_report_title(title.into());
+            ui.set_report_text(text.into());
+            reading.replace(Some(c));
+        });
+    }
+    {
+        let reading = reading.clone();
+        on!(on_send_report, |ui, store| {
+            let result = open_issue(&ui, &ui.get_report_title(), &ui.get_report_text());
+            // It stays open, so the text can still be copied.
+            let result = result.and_then(|()| reading.borrow().as_ref().map_or(Ok(()), |c| report::decide(&store.dir, c, Decision::Opened)));
+            show_result(&ui, result, |()| refresh(&ui, &store));
+        });
+    }
+    on!(on_decline_report, |ui, store| {
+        let result = reading.take().map_or(Ok(()), |c| report::decide(&store.dir, &c, Decision::Declined));
+        open_tab(&ui, &store, Tab::Status);
+        show_result(&ui, result, |()| ());
+    });
+    on!(on_send_feedback, |ui, _store| {
+        let kind = match ui.get_feedback_kind() {
+            Kind::Idea => Feedback::Idea,
+            Kind::Bug => Feedback::Bug,
+            Kind::Contribute => Feedback::Contribute,
+        };
+        let (title, text) = report::feedback(kind, &ui.get_feedback_title(), &ui.get_feedback_text(), ui.get_feedback_details());
+        show_result(&ui, open_issue(&ui, &title, &text), |()| ());
+    });
 
     {
         let (weak, made) = (weak.clone(), made.clone());
@@ -393,7 +605,7 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
             if username.is_empty() || password.is_empty() || ui.get_step() == Step::Busy {
                 return;
             }
-            report(&ui, save_new(&store, &found, &username, &shared, &made), |name| {
+            show_result(&ui, save_new(&store, &found, &username, &shared, &made), |name| {
                 ui.set_busy_text("Testing your login".into());
                 ui.set_step(Step::Busy);
                 let store = store.clone();
@@ -434,7 +646,7 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
                 watcher::set_password(&name, &password)?;
                 set_enabled(&store, &name, true).map(|_| name)
             });
-            report(&ui, result, |name| done(&ui, "Saved", &format!("{name} hasn't been tested yet. It will be used when its login page appears.")));
+            show_result(&ui, result, |name| done(&ui, "Saved", &format!("{name} hasn't been tested yet. It will be used when its login page appears.")));
         });
     }
     {
@@ -443,20 +655,17 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
             let result = made.take().map_or(Ok(()), |name| watcher::remove(&name));
             let empty = store.config().is_ok_and(|c| c.profiles.is_empty());
             if empty { open_setup(&ui) } else { open_tab(&ui, &store, Tab::Networks) }
-            report(&ui, result, |()| ());
+            show_result(&ui, result, |()| ());
         });
     }
     on!(on_finish, |ui, store| {
         made.take();
         let result = watcher::set_autostart(ui.get_autostart()).and_then(|()| store.set_paused(false)).and_then(|()| if store.watcher_running() { Ok(()) } else { watcher::start() });
-        report(&ui, result, |()| open_tab(&ui, &store, Tab::Status));
+        show_result(&ui, result, |()| open_tab(&ui, &store, Tab::Status));
     });
 
     background(ui, watcher::old_version_starts, |ui, starts| ui.set_old_version(starts));
-    match store.config() {
-        Ok(c) if c.profiles.is_empty() => open_setup(ui),
-        _ => open_tab(ui, &store, Tab::Status),
-    }
+    if store.agreed() { first_page(ui, &store) } else { ui.set_tab(Tab::Welcome) }
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
         if let Some(ui) = weak.upgrade() {
@@ -464,6 +673,13 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
         }
     });
     timer
+}
+
+fn first_page(ui: &AppWindow, store: &Store) {
+    match store.config() {
+        Ok(c) if c.profiles.is_empty() => open_setup(ui),
+        _ => open_tab(ui, store, Tab::Status),
+    }
 }
 
 fn done(ui: &AppWindow, title: &str, text: &str) {

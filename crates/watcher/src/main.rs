@@ -6,6 +6,7 @@ use fortinet_watcher::{commands, diagnose, watch};
 use std::io::{IsTerminal, Write};
 use std::process::{Command, ExitCode, Stdio};
 use fortinet_core::store::{Store, duration, now};
+use fortinet_core::{crash, health, log, report};
 
 const HELP: &str = "\
 Fortinet Auto Login
@@ -18,6 +19,8 @@ Fortinet Auto Login
   run                             Watch the connection and log in when needed
   stop                            Stop the watcher
   status                          Show what the watcher is doing
+  health                          Show how each part of the app is doing
+  log                             Show the last 50 lines of the log
   diagnose                        Save a report about the portal, without logging in
   remove <name>                   Remove a network and its password
 ";
@@ -36,6 +39,12 @@ impl watch::Host for Desktop {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if args.first() != Some(&"run")
+        && let Ok(s) = Store::open()
+    {
+        crash::catch(&s.dir, "command");
+        log::set_detailed(s.config().is_ok_and(|c| c.detailed_log));
+    }
     // The window reads these codes, so keep them the same.
     if let ["login", name] = args[..] {
         return match Store::open().and_then(|s| commands::login(&s, name)) {
@@ -85,6 +94,22 @@ fn command(args: &[&str]) -> Result<(), String> {
         }
         ["status"] => {
             status(&store);
+            Ok(())
+        }
+        ["health"] => {
+            for (part, c) in health::load(&store.dir) {
+                println!("{:<14} {:<10} for {:<12} {}", part.name(), format!("{:?}", c.health).to_lowercase(), duration(now().saturating_sub(c.since)), c.detail);
+            }
+            let waiting = report::pending(&store.dir).len();
+            if waiting > 0 {
+                println!("\n{waiting} unread crash or problem reports in {}", store.dir.join(crash::FOLDER).display());
+            }
+            Ok(())
+        }
+        ["log"] => {
+            for e in log::recent(&store.dir, 50).iter().rev() {
+                println!("{} {:<5} {}/{} {}", log::stamp(e.time), e.level.name(), e.program, e.part.name(), e.text);
+            }
             Ok(())
         }
         ["diagnose"] => {

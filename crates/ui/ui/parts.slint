@@ -1,19 +1,42 @@
+import { Palette, TextEdit } from "std-widgets.slint";
+
+// Colours of a hard court: the court in play, clay when the user is needed, grey
+// when off. The yellow ball marks the time left, and is used for nothing else.
+// The program derives most of them from the system's own colour.
 export global Theme {
-    out property <color> bg: #1a0f1f;
-    out property <color> side: #140b18;
-    out property <color> field: #120a16;
-    out property <color> panel: #271a2e;
-    out property <color> raised: #382741;
-    out property <color> line: #3b2a45;
-    out property <color> rose: #ff8fa3;
-    out property <color> soft: #ded3e6;
-    out property <color> ink: #1a0f1f;
+    // Unknown means the system's choice.
+    in-out property <ColorScheme> choice <=> Palette.color-scheme;
+    property <color> system: Palette.background;
+    out property <bool> dark: system.to-hsv().value < 0.5;
+    property <color> system-accent: Palette.accent-background;
+    out property <color> seed: system-accent;
+    in property <color> bg: #ffffff;
+    in property <color> raised: #edf1f4;
+    in property <color> line: #dfe5ea;
+    in property <color> edge: #8292a0;
+    in property <color> text: #0f1c26;
+    in property <color> soft: #51616e;
+    in property <color> accent: #1d5fc9;
+    in property <color> court: #1d5fc9;
+    in property <color> pill: #d5e3fb;
+    in property <color> off: #44525e;
+    out property <color> warn: dark ? #ff9a7d : #b23f26;
+    out property <color> good: dark ? #6fd39b : #1c7a47;
+    out property <color> clay: #b23f26;
+    out property <color> ball: #e4f222;
 }
 
 export component Title inherits Text {
-    color: white;
-    font-size: 34px;
-    font-weight: 300;
+    color: Theme.text;
+    font-size: 28px;
+    font-weight: 600;
+    wrap: word-wrap;
+}
+
+export component Heading inherits Text {
+    color: Theme.text;
+    font-size: 18px;
+    font-weight: 600;
 }
 
 export component Note inherits Text {
@@ -25,24 +48,24 @@ export component Note inherits Text {
 export component Btn inherits Rectangle {
     in property <string> text;
     in property <bool> primary;
+    // On a coloured area.
+    in property <bool> on-color;
     in property <bool> enabled: true;
     callback clicked;
-    height: 44px;
+    property <color> base: on-color ? (primary ? #ffffff : transparent) : primary ? Theme.court : Theme.raised;
+    property <color> over: on-color ? (primary ? #e3eaf0 : #ffffff26) : primary ? Theme.court.brighter(12%) : Theme.line;
+    height: 42px;
     min-width: label.preferred-width + 44px;
     horizontal-stretch: 0;
-    border-radius: 8px;
-    opacity: enabled ? 1 : 0.5;
-    background: primary ? Theme.rose : Theme.raised;
-    border-width: focus.has-focus ? 2px : 0px;
-    border-color: white;
+    border-radius: 21px;
+    opacity: enabled ? 1 : 0.45;
+    background: touch.pressed ? over.darker(12%) : touch.has-hover ? over : base;
+    border-width: focus.has-focus ? 2px : on-color && !primary ? 1px : 0px;
+    border-color: on-color ? (primary ? Theme.ball : focus.has-focus ? #ffffff : #ffffff99) : Theme.text;
     accessible-role: button;
     accessible-label: text;
     accessible-enabled: enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    states [
-        pressed when touch.pressed: { background: primary ? Theme.rose.darker(20%) : Theme.raised.darker(20%); }
-        hover when touch.has-hover: { background: primary ? Theme.rose.brighter(8%) : Theme.raised.brighter(20%); }
-    ]
     focus := FocusScope {
         enabled: root.enabled;
         key-pressed(e) => {
@@ -57,7 +80,7 @@ export component Btn inherits Rectangle {
     }
     label := Text {
         text: root.text;
-        color: root.primary ? Theme.ink : white;
+        color: on-color ? (root.primary ? #0f1c26 : #ffffff) : root.primary ? #ffffff : Theme.text;
         font-size: 15px;
         font-weight: 600;
         horizontal-alignment: center;
@@ -69,12 +92,12 @@ export component Switch inherits Rectangle {
     in property <string> label;
     in property <bool> checked;
     callback toggled(bool);
-    width: 46px;
-    height: 26px;
-    border-radius: 13px;
-    background: checked ? Theme.rose : #6b587c;
-    border-width: focus.has-focus ? 2px : 0px;
-    border-color: white;
+    width: 48px;
+    height: 28px;
+    border-radius: 14px;
+    background: checked ? Theme.court : Theme.raised;
+    border-width: 2px;
+    border-color: focus.has-focus ? Theme.text : checked ? Theme.court : Theme.edge;
     accessible-role: switch;
     accessible-label: label;
     accessible-checkable: true;
@@ -87,16 +110,64 @@ export component Switch inherits Rectangle {
         }
     }
     Rectangle {
-        x: root.checked ? 23px : 3px;
-        width: 20px;
-        height: 20px;
-        border-radius: 10px;
-        background: root.checked ? Theme.ink : white;
-        animate x { duration: 120ms; }
+        // Larger when on, so colour isn't the only sign.
+        x: root.checked ? 24px : 7px;
+        width: root.checked ? 20px : 14px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.checked ? #ffffff : Theme.edge;
+        animate x, width { duration: 120ms; }
     }
     TouchArea {
         mouse-cursor: pointer;
         clicked => { root.toggled(!root.checked); }
+    }
+}
+
+component Option inherits Rectangle {
+    in property <string> text;
+    in property <bool> chosen;
+    callback clicked;
+    min-width: label.preferred-width + 28px;
+    background: chosen ? Theme.pill : transparent;
+    border-radius: 18px;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.text;
+    accessible-role: radio-button;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: chosen;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { root.clicked(); return accept; }
+            reject
+        }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    label := Text {
+        text: root.text;
+        color: chosen ? Theme.text : Theme.soft;
+        font-size: 15px;
+        font-weight: chosen ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+/// A choice between a few words.
+export component Choice inherits Rectangle {
+    in property <[string]> options;
+    in property <int> chosen;
+    callback picked(int);
+    height: 42px;
+    horizontal-stretch: 0;
+    border-radius: 21px;
+    border-width: 1px;
+    border-color: Theme.edge;
+    HorizontalLayout {
+        padding: 3px;
+        for o[i] in options: Option { text: o; chosen: i == root.chosen; clicked => { root.picked(i); } }
     }
 }
 
@@ -108,37 +179,64 @@ export component Field inherits VerticalLayout {
     callback accepted;
     spacing: 6px;
     alignment: start;
-    if label != "": Text { text: label; color: white; font-size: 15px; }
+    if label != "": Text { text: label; color: Theme.text; font-size: 15px; font-weight: 600; wrap: word-wrap; }
     Rectangle {
-        height: 44px;
+        height: 42px;
         border-radius: 8px;
-        background: Theme.field;
+        background: Theme.bg;
         border-width: input.has-focus ? 2px : 1px;
-        border-color: input.has-focus ? Theme.rose : #6b5579;
+        border-color: input.has-focus ? Theme.accent : Theme.edge;
         clip: true;
         TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
         if input.text == "": Text {
-            x: 14px;
+            x: 12px;
             text: hint;
-            color: #a596b0;
+            color: Theme.soft;
             font-size: 15px;
             vertical-alignment: center;
             height: parent.height;
         }
         input := TextInput {
-            x: 14px;
-            width: parent.width - 28px;
+            x: 12px;
+            width: parent.width - 24px;
             height: parent.height;
-            color: white;
+            color: Theme.text;
             font-size: 15px;
             single-line: true;
             vertical-alignment: center;
             input-type: root.password ? InputType.password : InputType.text;
-            selection-background-color: Theme.rose;
-            selection-foreground-color: Theme.ink;
+            selection-background-color: Theme.court;
+            selection-foreground-color: #ffffff;
             accessible-role: text-input;
             accessible-label: root.label;
             accepted => { root.accepted(); }
+        }
+    }
+}
+
+/// Text of several lines.
+export component Area inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in-out property <string> text <=> edit.text;
+    in property <length> tall: 150px;
+    spacing: 6px;
+    alignment: start;
+    Text { text: label; color: Theme.text; font-size: 15px; font-weight: 600; wrap: word-wrap; }
+    Rectangle {
+        height: root.tall;
+        border-radius: 8px;
+        border-width: edit.has-focus ? 2px : 1px;
+        border-color: edit.has-focus ? Theme.accent : Theme.edge;
+        edit := TextEdit {
+            x: 3px;
+            y: 3px;
+            width: parent.width - 6px;
+            height: parent.height - 6px;
+            placeholder-text: root.hint;
+            font-size: 15px;
+            wrap: word-wrap;
+            accessible-label: root.label;
         }
     }
 }
@@ -161,12 +259,12 @@ export component CopyRow inherits HorizontalLayout {
             height: 100%;
             text: root.text;
             read-only: true;
-            color: white;
+            color: Theme.text;
             font-size: 15px;
             single-line: true;
             vertical-alignment: center;
-            selection-background-color: Theme.rose;
-            selection-foreground-color: Theme.ink;
+            selection-background-color: Theme.court;
+            selection-foreground-color: #ffffff;
             accessible-role: text-input;
             accessible-label: root.label;
         }
@@ -184,26 +282,28 @@ export component Buttons inherits FlexboxLayout {
     spacing: 10px;
 }
 
-export component Panel inherits Rectangle {
-    background: Theme.panel;
-    border-radius: 10px;
-    VerticalLayout { padding-left: 18px; padding-right: 18px; padding-top: 6px; padding-bottom: 6px; @children }
-}
-
+/// One line of a list. Thin lines keep them apart.
 export component Row inherits Rectangle {
     in property <string> label;
     in property <string> note;
     in property <string> value;
+    in property <bool> strong;
     in property <bool> last;
+    // A dot before the label, if set to a colour.
+    in property <color> mark: transparent;
     HorizontalLayout {
         spacing: 14px;
         padding-top: 12px;
         padding-bottom: 12px;
+        if mark != transparent: Rectangle {
+            width: 9px;
+            Rectangle { y: 6px; width: 9px; height: 9px; border-radius: 4.5px; background: mark; }
+        }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: label; color: white; font-size: 15px; wrap: word-wrap; }
-            if note != "": Text { text: note; color: Theme.soft; font-size: 13.5px; wrap: word-wrap; }
+            Text { text: label; color: Theme.text; font-size: 15px; font-weight: strong ? 600 : 400; wrap: word-wrap; }
+            if note != "": Text { text: note; color: Theme.soft; font-size: 14px; wrap: word-wrap; }
         }
         VerticalLayout {
             alignment: center;
@@ -212,7 +312,7 @@ export component Row inherits Rectangle {
             horizontal-stretch: value == "" ? 0 : 1;
             HorizontalLayout {
                 spacing: 10px;
-                Text { horizontal-stretch: 1; text: value; color: white; font-size: 15px; horizontal-alignment: right; vertical-alignment: center; }
+                Text { horizontal-stretch: 1; text: value; color: mark == transparent ? Theme.text : Theme.soft; font-size: 15px; horizontal-alignment: right; vertical-alignment: center; }
                 @children
             }
         }
@@ -220,51 +320,61 @@ export component Row inherits Rectangle {
     if !last: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
 }
 
+/// Rows under one another.
+export component List inherits VerticalLayout { }
+
+/// Something the user must read, on a normal page.
 export component Banner inherits Rectangle {
     in property <string> title;
     in property <string> text;
-    background: Theme.rose;
-    border-radius: 10px;
+    background: Theme.clay;
+    border-radius: 12px;
     accessible-role: AccessibleRole.text;
     accessible-label: title + ". " + text;
     VerticalLayout {
-        padding: 16px;
+        padding: 14px;
         spacing: 2px;
-        if title != "": Text { text: title; color: Theme.ink; font-size: 19px; font-weight: 600; wrap: word-wrap; }
-        if root.text != "": Text { text: root.text; color: Theme.ink; font-size: 15px; wrap: word-wrap; }
+        if title != "": Text { text: title; color: #ffffff; font-size: 17px; font-weight: 600; wrap: word-wrap; }
+        if root.text != "": Text { text: root.text; color: #ffffff; font-size: 15px; wrap: word-wrap; }
     }
 }
 
 export component Busy inherits Rectangle {
-    height: 8px;
-    border-radius: 4px;
-    background: Theme.raised;
+    height: 14px;
     clip: true;
+    Rectangle { height: 3px; background: Theme.line; }
+    // The ball goes from one end to the other and back.
     Rectangle {
-        width: parent.width * 0.3;
-        x: (parent.width + self.width) * mod(animation-tick(), 1.4s) / 1.4s - self.width;
-        border-radius: 4px;
-        background: Theme.rose;
+        property <float> way: mod(animation-tick(), 2.4s) / 2.4s;
+        width: 14px;
+        height: 14px;
+        x: (parent.width - self.width) * (way < 0.5 ? way * 2 : 2 - way * 2);
+        border-radius: 7px;
+        background: Theme.accent;
     }
 }
 
 export component Page inherits Flickable {
-    in property <bool> narrow;
+    in property <length> gutter;
+    in property <length> top: 28px;
     content-height: body.preferred-height;
     content-width: self.width;
     body := VerticalLayout {
         width: root.width;
-        padding: narrow ? 18px : 30px;
+        padding-left: gutter;
+        padding-right: gutter;
+        padding-top: top;
+        padding-bottom: 28px;
         spacing: 16px;
         alignment: start;
         @children
     }
-    if root.content-height > root.height: Rectangle {
-        x: root.width - 8px;
+    if root.content-height > root.height + 1px: Rectangle {
+        x: root.width - 7px;
         y: -root.content-y + (-root.content-y / root.content-height) * root.height;
-        width: 5px;
+        width: 4px;
         height: root.height * root.height / root.content-height;
-        border-radius: 2.5px;
-        background: #6b5579;
+        border-radius: 2px;
+        background: Theme.edge;
     }
 }

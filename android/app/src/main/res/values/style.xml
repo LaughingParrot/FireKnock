@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="plum">#1a0f1f</color>
-    <color name="rose">#ff8fa3</color>
-    <style name="App" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/plum</item>
-        <item name="android:statusBarColor">@color/plum</item>
-        <item name="android:navigationBarColor">@color/plum</item>
+    <color name="court">#1d5fc9</color>
+    <color name="page">#fbfcff</color>
+    <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:statusBarColor">@color/page</item>
+        <item name="android:navigationBarColor">@color/page</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <!-- The window's colours are made from this one. -->
+        <item name="android:colorAccent">@color/court</item>
     </style>
 </resources>

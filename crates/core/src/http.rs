@@ -103,6 +103,21 @@ impl Client {
     }
 
     fn send(&self, method: &str, url: &Url, form: Option<&str>, cookies: &mut Cookies) -> Result<Response, NetError> {
+        let start = Instant::now();
+        crate::crash::beat(&format!("asking {}", url.origin().ascii_serialization()));
+        let result = self.send_once(method, url, form, cookies);
+        crate::log::debug(crate::log::Part::Internet, || {
+            let how = self.adapter.as_ref().map_or(String::new(), |a| format!(" through {}", a.label));
+            let result = match &result {
+                Ok(r) => format!("status {} from {}, {} bytes", r.status, r.address, r.body.len()),
+                Err(e) => e.to_string(),
+            };
+            format!("{method} {url}{how}: {result}, {} ms", start.elapsed().as_millis())
+        });
+        result
+    }
+
+    fn send_once(&self, method: &str, url: &Url, form: Option<&str>, cookies: &mut Cookies) -> Result<Response, NetError> {
         let until = Instant::now() + self.timeout;
         let host = url.host_str().ok_or_else(|| NetError::Protocol("address has no host".into()))?;
         let port = url.port_or_known_default().unwrap_or(80);

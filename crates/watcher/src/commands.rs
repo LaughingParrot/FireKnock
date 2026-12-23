@@ -1,5 +1,6 @@
 //! What both the watcher program and the Android app can be asked to do.
 use fortinet_core::config::{Config, Profile};
+use fortinet_core::log::Part;
 use fortinet_core::login::{Online, Outcome, log_in};
 use fortinet_core::store::{State, Store, now};
 use fortinet_core::{credentials, net, vpn};
@@ -62,7 +63,7 @@ pub fn login(store: &Store, name: &str) -> Result<(u8, String), String> {
     } else {
         log_in(&client, &config.check, &p, &password, link.as_ref())
     };
-    Ok(match outcome {
+    let answer = match outcome {
         Outcome::LoggedIn(_) => {
             vpn::remember(store, &p);
             // The watcher starts from this. While one runs, the file is its own.
@@ -76,6 +77,8 @@ pub fn login(store: &Store, name: &str) -> Result<(u8, String), String> {
         Outcome::Rejected => (11, "The portal rejected your username or password.".into()),
         Outcome::Network(e) => (12, format!("Couldn't reach the portal: {e}.")),
         Outcome::Unsupported(e) | Outcome::Unexpected(e) | Outcome::NoForm(e) => (13, format!("Couldn't log in: {e}.")),
-    })
+    };
+    if answer.0 == 0 { store.info(Part::Login, &answer.1) } else { store.warn(Part::Login, &answer.1) }
+    Ok(answer)
 }
 

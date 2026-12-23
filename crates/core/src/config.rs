@@ -7,6 +7,13 @@ use url::Url;
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub notifications: bool,
+    /// Offer to report crashes and problems. Nothing is sent without the user.
+    pub problem_reports: bool,
+    /// Also log every web request, to find the cause of a problem.
+    pub detailed_log: bool,
+    pub theme: Theme,
+    /// Colour the window like the rest of the system.
+    pub system_colors: bool,
     /// Rejected logins before stopping, so a wrong password can't lock an account.
     pub stop_after_rejected: u32,
     /// Pages the app doesn't understand before stopping.
@@ -14,6 +21,15 @@ pub struct Config {
     pub check: Check,
     pub timing: Timing,
     pub profiles: Vec<Profile>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -94,7 +110,7 @@ fn session_minutes() -> u64 {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { notifications: true, stop_after_rejected: 1, stop_after_unexpected: 5, check: Check::default(), timing: Timing::default(), profiles: Vec::new() }
+        Self { notifications: true, problem_reports: true, detailed_log: false, theme: Theme::System, system_colors: true, stop_after_rejected: 1, stop_after_unexpected: 5, check: Check::default(), timing: Timing::default(), profiles: Vec::new() }
     }
 }
 impl Default for Check {
@@ -222,6 +238,13 @@ impl Config {
             }
         }
         Ok(())
+    }
+
+    /// Whether logins could go differently with these settings. A new theme is no
+    /// reason to try a rejected password again.
+    pub fn logs_in_like(&self, other: &Self) -> bool {
+        let same = Self { notifications: other.notifications, problem_reports: other.problem_reports, detailed_log: other.detailed_log, theme: other.theme, system_colors: other.system_colors, ..self.clone() };
+        same == *other
     }
 
     pub fn profile(&self, name: &str) -> Option<&Profile> {

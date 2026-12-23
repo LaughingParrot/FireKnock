@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 
 /** The bridge to the Rust code. Rust calls the functions that take two texts. */
 object Native {
@@ -25,6 +26,9 @@ object Native {
     @JvmStatic external fun start(context: Context, dir: String, screens: Boolean)
     @JvmStatic external fun run(): String?
     @JvmStatic external fun wake(check: Boolean)
+    /** Writes a crash file. `time` is in Unix seconds. */
+    @JvmStatic external fun crash(kind: String, program: String, time: Long, message: String, place: String, trace: String)
+    @JvmStatic external fun note(text: String)
     @JvmStatic external fun network(wifi: Long, captive: Boolean, place: String?, vpn: String?)
 
     /** Returns null, or what went wrong. */
@@ -34,6 +38,16 @@ object Native {
     @JvmStatic fun startService(a: String?, b: String?): String? = attempt {
         app.startForegroundService(Intent(app, WatchService::class.java))
     }
+
+    /** Only web pages, so nothing can start another kind of app through this. */
+    @JvmStatic fun openLink(link: String?, b: String?): String? = attempt {
+        val page = Uri.parse(link)
+        require(page.scheme == "https") { "not a web page" }
+        app.startActivity(Intent(Intent.ACTION_VIEW, page).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Dark bars need light icons. */
+    @JvmStatic fun colorBars(dark: String?, b: String?): String? = attempt { MainActivity.colorBars(dark == "true") }
 
     @JvmStatic fun loadSecret(key: String?, b: String?): String? =
         try { Secrets.load(app, key!!)?.let { "=$it" } } catch (e: Exception) { "!" + (e.message ?: e.javaClass.simpleName) }
@@ -57,7 +71,7 @@ object Native {
         val open = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_wifi)
-            .setColor(0xFFFF8FA3.toInt())
+            .setColor(0xFF1D5FC9.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

@@ -1,5 +1,6 @@
 //! Runs the real watcher program: wrong commands, damaged files, sudden ends and
 //! portals that come and go. Each test has its own folder and fake portal.
+use fortinet_core::crash;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
@@ -116,6 +117,11 @@ impl App {
         let child = self.command(&["run"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(errors).spawn().unwrap();
         self.running.push(child);
     }
+    fn start_to_crash(&mut self, how: &str) {
+        let errors = std::fs::File::create(self.folder.path().join("expected.txt")).unwrap();
+        let child = self.command(&["run"]).env("FORTINET_TEST_CRASH", how).stdin(Stdio::null()).stdout(Stdio::null()).stderr(errors).spawn().unwrap();
+        self.running.push(child);
+    }
     /// Ends the watcher the way a crash or the Task Manager does.
     fn kill(&mut self) {
         for mut c in self.running.drain(..) {
@@ -126,6 +132,13 @@ impl App {
     fn alive(&mut self) -> usize {
         self.running.iter_mut().filter_map(|c| c.try_wait().unwrap().is_none().then_some(())).count()
     }
+    fn wait_for_the_end(&mut self) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while self.alive() > 0 {
+            assert!(Instant::now() < end, "the crashed program still runs");
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    }
     fn status(&self) -> String {
         self.read("state.json").lines().find_map(|l| l.trim().strip_prefix("\"status\": \"")).unwrap_or_default().trim_end_matches("\",").to_string()
     }
@@ -133,7 +146,7 @@ impl App {
     fn wait(&self, what: &str, ready: impl Fn() -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
         while !ready() {
-            assert!(Instant::now() < end, "waited too long for {what}. Status: {}. Log:\n{}", self.read("state.json"), self.read("watcher.log"));
+            assert!(Instant::now() < end, "waited too long for {what}. Status: {}. Log:\n{}", self.read("state.json"), self.read("app.log"));
             std::thread::sleep(Duration::from_millis(30));
         }
     }
@@ -210,6 +223,62 @@ fn damaged_settings_are_kept_and_explained() {
 }
 
 #[test]
+fn every_kind_of_crash_leaves_a_file() {
+    let (_portal, url) = Portal::start("right");
+    std::thread::scope(|t| {
+        for (how, kind, place, message) in [("panic", "panic", "crash.rs:", "index out of bounds"), ("fault", "fault", "", "memory it doesn't own"), ("overflow", "fault", "", if cfg!(windows) { "ran out of stack" } else { "" }), ("freeze", "freeze", "asking http", "no sign of life")] {
+            let url = &url;
+            t.spawn(move || {
+                let mut app = App::new();
+                app.settings(url, "enabled = false\n");
+                app.start_to_crash(how);
+                let data = app.folder.path().join("data");
+                app.wait("the crash file", || !crash::all(&data).is_empty());
+                if how != "freeze" {
+                    app.wait_for_the_end();
+                }
+                let all = crash::all(&data);
+                assert_eq!(all.len(), 1, "{how}: {all:?}");
+                let c = &all[0];
+                assert_eq!((c.kind.as_str(), c.program.as_str(), c.version.as_str()), (kind, "watcher", env!("CARGO_PKG_VERSION")), "{how}: {c:?}");
+                assert!(c.place.contains(place) && c.message.contains(message) && !c.system.is_empty(), "{how}: {c:?}");
+                assert!(c.time.abs_diff(fortinet_core::store::now()) < 60, "{how}: {c:?}");
+                assert!(how == "freeze" || c.trace.lines().count() > 3, "{how}: {c:?}");
+                // The next start is normal, and the crash waits for the user.
+                app.kill();
+                app.start();
+                app.wait("a normal start", || app.read("app.log").matches("started version").count() == 2);
+                assert!(app.say(&["health"], "").1.contains("1 unread crash"));
+                app.kill();
+            });
+        }
+    });
+}
+
+#[test]
+fn health_and_log_can_be_read() {
+    let (portal, url) = Portal::start("right");
+    let mut app = App::new();
+    app.settings(&url, "enabled = false\n");
+    let text = app.read("config.toml");
+    std::fs::write(app.file("config.toml"), format!("detailed_log = true\n{text}")).unwrap();
+    app.start();
+    app.wait("the health", || app.read("health.json").contains("isn't in your networks"));
+    let (_, health) = app.say(&["health"], "");
+    for (part, state) in [("app", "good"), ("settings", "good"), ("internet", "attention"), ("portal", "attention"), ("storage", "good"), ("notifications", "idle")] {
+        assert!(health.lines().any(|l| l.split_whitespace().take(2).eq([part, state])), "{part} isn't {state} in {health}");
+    }
+    let (_, log) = app.say(&["log"], "");
+    assert!(log.contains("started version") && log.contains("GET http://127") && !log.contains("t0ken"), "{log}");
+    // A new theme changes nothing for logins, so it causes no new check.
+    portal.online.store(true, SeqCst);
+    app.wait("the change", || app.status() == "online");
+    std::fs::write(app.file("config.toml"), format!("theme = \"dark\"\n{text}")).unwrap();
+    app.wait("the reload", || app.read("app.log").contains("settings reloaded"));
+    assert!(!app.read("app.log").contains("crash"));
+}
+
+#[test]
 fn no_password_is_asked_for_once() {
     let (portal, url) = Portal::start("right");
     let mut app = App::new();
@@ -230,7 +299,7 @@ fn starting_many_times_leaves_one_watcher() {
     }
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(app.alive(), 1);
-    assert_eq!(app.read("watcher.log").matches("started").count(), 1);
+    assert_eq!(app.read("app.log").matches("started version").count(), 1);
     assert_eq!(app.say(&["stop"], "").0, 0);
     let end = Instant::now() + Duration::from_secs(6);
     while app.alive() > 0 {
@@ -355,7 +424,7 @@ fn settings_that_change_while_running() {
     app.wait("a login", || app.status() == "online");
     // Broken, then deleted, then good again.
     std::fs::write(app.file("config.toml"), "oops = [").unwrap();
-    app.wait("the complaint", || app.read("watcher.log").contains("kept the previous settings"));
+    app.wait("the complaint", || app.read("app.log").contains("kept the previous settings"));
     portal.online.store(false, SeqCst);
     app.wait("a login with the previous settings", || portal.online.load(SeqCst));
     std::fs::remove_file(app.file("config.toml")).unwrap();

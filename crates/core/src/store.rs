@@ -1,10 +1,11 @@
 //! Files in the user's app folder. The window and the watcher talk through them.
 use crate::config::Config;
+use crate::log::{self, Level, Part};
 use crate::vpn::Memory;
 use crate::wake::wake;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -166,6 +167,15 @@ impl Store {
         self.dir.join("paused").exists()
     }
 
+    /// Whether the user has read what the app sends, and agreed.
+    pub fn agreed(&self) -> bool {
+        self.dir.join("agreed").exists()
+    }
+
+    pub fn set_agreed(&self) -> Result<(), String> {
+        replace(&self.dir.join("agreed"), &log::stamp(now()))
+    }
+
     /// Asks a running watcher to end.
     pub fn request_stop(&self) -> Result<(), String> {
         self.ask("stop", "")
@@ -180,13 +190,6 @@ impl Store {
         matches!(self.lock(), Ok(None))
     }
 
-    /// The last lines of the log, newest first, each with its time.
-    pub fn recent_log(&self, count: usize) -> Vec<(u64, String)> {
-        let bytes = fs::read(self.dir.join("watcher.log")).unwrap_or_default();
-        let text = String::from_utf8_lossy(&bytes);
-        text.lines().rev().take(count).filter_map(|l| l.split_once(' ').and_then(|(t, m)| Some((t.parse().ok()?, m.to_string())))).collect()
-    }
-
     /// Held for as long as the watcher runs. `None` if another copy holds it.
     pub fn lock(&self) -> Result<Option<File>, String> {
         let file = OpenOptions::new().create(true).truncate(false).write(true).open(self.dir.join("watcher.lock")).map_err(|e| e.to_string())?;
@@ -197,23 +200,22 @@ impl Store {
         }
     }
 
-    /// Adds a line to the log, keeping one older file so it can't grow forever.
-    pub fn log(&self, line: &str) {
-        let path = self.dir.join("watcher.log");
-        if fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024) {
-            let _ = fs::rename(&path, self.dir.join("watcher.old.log"));
-        }
-        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
-            // One write for one line, because the window also adds lines on Android.
-            let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-            let _ = f.write_all(format!("{} {line}\n", now()).as_bytes());
-        }
+    pub fn info(&self, part: Part, text: &str) {
+        log::write(&self.dir, Level::Info, part, text);
+    }
+
+    pub fn warn(&self, part: Part, text: &str) {
+        log::write(&self.dir, Level::Warn, part, text);
+    }
+
+    pub fn error(&self, part: Part, text: &str) {
+        log::write(&self.dir, Level::Error, part, text);
     }
 }
 
 /// While another program saves, Windows can say for an instant that the file
 /// doesn't exist. Believing that would lose every network at the next save.
-fn read(path: &Path) -> std::io::Result<String> {
+pub(crate) fn read(path: &Path) -> std::io::Result<String> {
     let mut text = fs::read_to_string(path);
     for _ in 0..10 {
         if !matches!(&text, Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied)) {
@@ -227,7 +229,7 @@ fn read(path: &Path) -> std::io::Result<String> {
 
 /// Swaps in a complete new file, so a reader never sees half of one. The window,
 /// the watcher and commands can save at once, so each uses its own temporary file.
-fn replace(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn replace(path: &Path, text: &str) -> Result<(), String> {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let part = path.with_extension(format!("{}-{}.part", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
     let mut result = fs::write(&part, text);
@@ -263,7 +265,7 @@ mod tests {
         let (_f, s) = store();
         assert_eq!(s.config().unwrap(), Config::default());
         assert_eq!((s.state(), s.memory(), s.config_changed_at()), (None, Memory::default(), None));
-        assert!(s.recent_log(10).is_empty() && !s.paused() && !s.watcher_running());
+        assert!(!s.paused() && !s.watcher_running());
         assert!(!s.take_login_request() && !s.take_stop_request() && s.take_vpn_request().is_none());
     }
 
@@ -288,13 +290,12 @@ mod tests {
     fn damaged_files_are_survived() {
         let (_f, s) = store();
         for junk in [&b""[..], b"{", b"null", b"[1]", b"\xff\xfe\x00", b"{\"status\":5}"] {
-            for file in ["state.json", "vpn.json", "vpn-request", "watcher.log"] {
+            for file in ["state.json", "vpn.json", "vpn-request"] {
                 fs::write(s.dir.join(file), junk).unwrap();
             }
             assert_eq!(s.memory(), Memory::default());
             assert!(s.state().is_none() && s.take_vpn_request().is_none());
             assert!(!s.dir.join("vpn-request").exists(), "a broken request stays forever");
-            let _ = s.recent_log(5);
         }
         fs::write(s.config_path(), b"\xff\xfe").unwrap();
         assert!(s.config().is_err());
@@ -312,40 +313,6 @@ mod tests {
         bad.profiles.push(Profile::new("", "https://fw", "u"));
         assert!(s.save_config(&bad).is_err());
         assert_eq!(s.config().unwrap(), Config::default());
-    }
-
-    #[test]
-    fn the_log_shows_one_line_for_each_event() {
-        let (_f, s) = store();
-        s.log("first");
-        // TOML mistakes are explained over several lines, some starting with a number.
-        s.log(&format!("kept the previous settings: {}", Config::parse("a = 1\nchek = 2").unwrap_err()));
-        s.log("last");
-        let log = s.recent_log(10);
-        assert_eq!(log.len(), 3, "{log:?}");
-        assert!(log[0].1 == "last" && log[2].1 == "first" && log[1].1.contains("previous settings"));
-        assert!(log.iter().all(|(t, _)| now() - t < 60), "{log:?}");
-        assert_eq!(s.recent_log(1).len(), 1);
-    }
-
-    #[test]
-    fn a_damaged_line_does_not_hide_the_log() {
-        let (_f, s) = store();
-        fs::write(s.dir.join("watcher.log"), b"5 \xff broken\nno time\n\n").unwrap();
-        s.log("fine");
-        assert_eq!(s.recent_log(10)[0].1, "fine");
-    }
-
-    #[test]
-    fn the_log_cannot_grow_forever() {
-        let (_f, s) = store();
-        let line = "x".repeat(10_000);
-        for _ in 0..80 {
-            s.log(&line);
-        }
-        let size: u64 = fs::read_dir(&s.dir).unwrap().map(|f| f.unwrap().metadata().unwrap().len()).sum();
-        assert!(size < 700_000, "{size}");
-        assert!(!s.recent_log(1).is_empty());
     }
 
     #[test]

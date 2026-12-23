@@ -25,6 +25,7 @@ fn mistakes_and_damage_do_no_harm() {
     let (online, hidden) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let url = portal(online.clone(), hidden.clone(), Arc::new(Mutex::new("right-one")));
     let store = Store::open().unwrap();
+    store.set_agreed().unwrap();
     let mut config = Config { notifications: false, ..Config::default() };
     config.check.url = format!("{url}/check");
     config.timing.timeout_seconds = 2;
@@ -117,7 +118,7 @@ fn mistakes_and_damage_do_no_harm() {
     ui.invoke_open_tab(Tab::Status);
     std::fs::write(store.config_path(), "oops = [").unwrap();
     wait(&ui, "the open page to explain the damage", |ui| ui.get_error().contains("config.toml"));
-    for tab in [Tab::Status, Tab::Networks, Tab::Settings, Tab::Vpns, Tab::Log, Tab::About] {
+    for tab in [Tab::Status, Tab::Networks, Tab::Settings, Tab::Activity, Tab::Help] {
         ui.invoke_open_tab(tab);
         assert!(ui.get_error().contains("config.toml"), "{tab:?}");
     }
@@ -143,9 +144,13 @@ fn mistakes_and_damage_do_no_harm() {
         assert!(ui.get_status().running);
         ui.window().take_snapshot().ok();
     }
-    std::fs::write(folder.path().join("watcher.log"), format!("{most} future\n0 past\n\u{0}\n5 {}\n", "é".repeat(20_000))).unwrap();
-    ui.invoke_open_tab(Tab::Log);
-    assert_eq!(ui.get_log().row_count(), 3);
+    let line = "INFO watcher/login";
+    std::fs::write(folder.path().join("app.log"), format!("9999-01-01T00:00:00Z {line} future\n1970-01-01T00:00:00Z {line} past\n\u{0}\n2026-01-01T00:00:00Z {line} {}\n", "é".repeat(20_000))).unwrap();
+    std::fs::write(folder.path().join("health.json"), format!("{{\"internet\":{{\"health\":\"good\",\"detail\":\"{}\",\"since\":{most}}}}}", "é".repeat(20_000))).unwrap();
+    std::fs::write(folder.path().join("reports.json"), "{").unwrap();
+    ui.invoke_open_tab(Tab::Activity);
+    assert_eq!((ui.get_log().row_count(), ui.get_health().row_count()), (3, 10));
+    ui.window().take_snapshot().ok();
     drop(lock);
 
     // Many networks with long names, odd window sizes and very fast clicking.
@@ -155,7 +160,7 @@ fn mistakes_and_damage_do_no_harm() {
     for (w, h) in [(1.0, 1.0), (200.0, 5000.0), (393.0, 800.0), (4000.0, 300.0), (940.0, 2000.0)] {
         ui.window().set_size(slint::LogicalSize::new(w, h));
         for _ in 0..5 {
-            for tab in [Tab::Status, Tab::Networks, Tab::Vpns, Tab::Settings, Tab::Log, Tab::About] {
+            for tab in [Tab::Status, Tab::Networks, Tab::Activity, Tab::Settings, Tab::Help, Tab::Report] {
                 ui.invoke_open_tab(tab);
             }
             ui.invoke_add_network();

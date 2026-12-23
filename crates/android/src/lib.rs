@@ -3,7 +3,9 @@
 //! The screens and the watcher run in separate processes of one app, and talk
 //! through files as the two desktop programs do.
 #![cfg(target_os = "android")]
+use fortinet_core::crash::{self, Crash};
 use fortinet_core::credentials::{Secrets, use_store};
+use fortinet_core::log::Part;
 use fortinet_core::net::phone::{self, Networks};
 use fortinet_core::store::{APP_DIR, State, Store, duration, now};
 use fortinet_core::wake;
@@ -91,10 +93,17 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_start<
     env.with_env(|env| -> Result<(), Error> {
         let _ = APP_DIR.set(dir.try_to_string(env)?.into());
         let _ = NATIVE.set(env.new_global_ref(class)?);
+        if let Ok(s) = Store::open() {
+            crash::catch(&s.dir, if screens { "window" } else { "watcher" });
+        }
         use_store(Box::new(KeyStore));
         rustls_platform_verifier::android::init_with_env(env, context)?;
         if screens {
             let _ = fortinet_ui::watcher::START.set(start_service);
+            let _ = fortinet_ui::watcher::OPEN.set(|link| done(call(jni_str!("openLink"), [Some(link), None])));
+            let _ = fortinet_ui::watcher::BARS.set(|dark| {
+                let _ = call(jni_str!("colorBars"), [Some(if dark { "true" } else { "false" }), None]);
+            });
             // Requests must not start a watcher the user has turned off.
             wake::forward_to(|| {
                 if Store::open().is_ok_and(|s| s.watcher_running()) {
@@ -124,6 +133,35 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_wake<'
     if check { wake::check_early() } else { wake::wake_here() }
 }
 
+/// A crash that Java or Android noticed.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_crash<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, kind: JString<'a>, program: JString<'a>, time: jlong, message: JString<'a>, place: JString<'a>, trace: JString<'a>) {
+    env.with_env(|env| -> Result<(), Error> {
+        let text = |t: JString| t.try_to_string(env);
+        let c = Crash { kind: text(kind)?, program: text(program)?, time: time as u64, message: text(message)?, place: text(place)?, trace: text(trace)?, ..Crash::default() };
+        if let Ok(s) = Store::open()
+            // Rust writes its own file just before Android ends the process.
+            && !crash::all(&s.dir).iter().any(|o| o.program == c.program && o.time.abs_diff(c.time) < 10)
+        {
+            crash::save(&s.dir, c);
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_note<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, text: JString<'a>) {
+    env.with_env(|env| -> Result<(), Error> {
+        let text = text.try_to_string(env)?;
+        if let Ok(s) = Store::open() {
+            s.info(Part::App, &text);
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
 /// Android's current networks. `wifi` is 0 without one.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_network<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, wifi: jlong, captive: jboolean, place: JString<'a>, vpn: JString<'a>) {
@@ -138,10 +176,11 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_networ
 /// Runs the window. Android calls this for each new activity.
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
+    // `run` reports its own mistakes.
     if let Err(e) = slint::android::init(app).map_err(|e| e.to_string()).and_then(|()| fortinet_ui::run())
         && let Ok(s) = Store::open()
     {
-        s.log(&format!("couldn't open the window: {e}"));
+        s.error(Part::Window, &e);
     }
     // Slint can start only once in a process. The watcher has its own process,
     // so ending this one lets the next window start fresh. A normal exit would

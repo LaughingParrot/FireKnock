@@ -23,7 +23,7 @@ rcgen = "0.14.12"
 tempfile = "3.27.0"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_Networking_WinSock"] }
+windows-sys = { version = "0.101.0", features = ["Wdk_System_SystemServices", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemInformation"] }
 
 # Android has its own services for these.
 [target."cfg(not(target_os = \"android\"))".dependencies]
@@ -31,5 +31,5 @@ directories = "6.0.0"
 keyring = "4.2.0"
 netdev = "0.48.1"
 
-[target."cfg(target_os = \"android\")".dependencies]
+[target."cfg(unix)".dependencies]
 libc = "0.2"

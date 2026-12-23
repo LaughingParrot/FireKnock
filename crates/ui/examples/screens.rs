@@ -15,7 +15,9 @@ impl Platform for Headless {
         Ok(self.0.clone())
     }
     fn duration_since_start(&self) -> std::time::Duration {
-        std::time::Duration::from_millis(700)
+        // Moves on with each call, so that every animation has ended.
+        static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        std::time::Duration::from_millis(700 + 100 * CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
     }
 }
 
@@ -26,10 +28,30 @@ fn main() {
     slint::platform::set_platform(Box::new(Headless(window.clone()))).unwrap();
     let ui = AppWindow::new().unwrap();
     ui.show().unwrap();
+    let dark = std::env::args().nth(2).is_some_and(|a| a == "dark");
+    let seed = std::env::args().nth(3).and_then(|t| u32::from_str_radix(&t, 16).ok()).map_or(palette::COURT, |c| slint::Color::from_argb_encoded(0xff00_0000 | c));
+    let (t, c) = (ui.global::<Theme>(), palette::derive(seed, dark));
+    t.set_choice(if dark { slint::language::ColorScheme::Dark } else { slint::language::ColorScheme::Light });
+    t.set_bg(c.bg);
+    t.set_raised(c.raised);
+    t.set_line(c.line);
+    t.set_edge(c.edge);
+    t.set_text(c.text);
+    t.set_soft(c.soft);
+    t.set_accent(c.accent);
+    t.set_court(c.court);
+    t.set_pill(c.pill);
+    t.set_off(c.off);
+    ui.set_check_website("connectivitycheck.gstatic.com".into());
+    ui.set_tab(Tab::Welcome);
     let save = |name: &str, width: u32, height: u32, scale: f32| {
         let (w, h) = ((width as f32 * scale) as u32, (height as f32 * scale) as u32);
         window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
         window.set_size(PhysicalSize::new(w, h));
+        for _ in 0..8 {
+            slint::platform::update_timers_and_animations();
+            window.draw_if_needed(|_| ());
+        }
         window.request_redraw();
         let mut pixels = vec![Rgb8Pixel::default(); (w * h) as usize];
         window.draw_if_needed(|r| {
@@ -51,6 +73,8 @@ fn main() {
     let list: Vec<_> = config.profiles.iter().enumerate().map(|(i, p)| Network { name: p.name.as_str().into(), portal: p.portal.as_str().into(), enabled: i == 0 }).collect();
     ui.set_networks(ModelRc::new(VecModel::from(list)));
 
+    save("welcome", 940, 700, 1.0);
+    ui.set_tab(Tab::Status);
     ui.set_status(view("online", true, false));
     save("status", 940, 640, 1.25);
     save("status-small", 640, 480, 1.0);
@@ -71,11 +95,19 @@ fn main() {
     memory.set("Mullvad", portal, Permission::Unsupported, 0);
     ui.set_status(forms::status(&config, Some(&State { direct: Some(true), ..s }), &memory, true, false, 4_320));
     save("vpn-works", 940, 640, 1.0);
-    ui.set_tab(Tab::Vpns);
     ui.set_vpns(ModelRc::new(VecModel::from(forms::vpns(&config, &memory))));
-    save("vpns", 940, 640, 1.0);
-    ui.set_tab(Tab::About);
-    save("about", 940, 640, 1.0);
+    let crash = fortinet_core::crash::Crash { kind: "panic".into(), time: 1_798_023_423, version: "0.1.0".into(), system: "Windows 11 (build 26300), x86_64".into(), program: "watcher".into(), thread: "main".into(), message: "index out of bounds: the len is 0 but the index is 7".into(), place: "crates/core/src/portal.rs:120:14".into(), trace: "   0: fortinet_core::portal::find_link\n   1: fortinet_watcher::watch::run".into(), log: "2026-12-23T10:57:03Z INFO watcher/login logged in to BITS Pilani".into(), ..Default::default() };
+    ui.set_reports(ModelRc::new(VecModel::from(forms::reports(std::slice::from_ref(&crash), 1_798_030_000))));
+    ui.set_tab(Tab::Help);
+    save("help", 940, 1150, 1.0);
+    ui.set_tab(Tab::Report);
+    let (title, text) = fortinet_core::report::draft(&crash, &config);
+    ui.set_report_headline(fortinet_core::report::headline(&crash).into());
+    ui.set_report_title(title.into());
+    ui.set_report_text(text.into());
+    save("report", 940, 760, 1.0);
+    ui.set_tab(Tab::Status);
+    save("status-report", 940, 640, 1.0);
     ui.set_tab(Tab::Networks);
     save("networks", 940, 640, 1.0);
     ui.set_tab(Tab::Settings);
@@ -86,9 +118,18 @@ fn main() {
     ui.set_tab(Tab::Edit);
     ui.set_network(forms::network(&config.profiles[0]));
     save("edit", 940, 1500, 1.0);
-    ui.set_tab(Tab::Log);
-    ui.set_log(ModelRc::new(VecModel::from(vec![LogLine { when: "1 h 12 min ago".into(), text: "logged in to BITS Pilani".into() }, LogLine { when: "1 h 13 min ago".into(), text: "started".into() }])));
-    save("log", 940, 640, 1.0);
+    ui.set_tab(Tab::Activity);
+    {
+        use fortinet_core::health::{Check, Health};
+        use fortinet_core::log::{Entry, Level, Part};
+        let check = |health, detail: &str, since| Check { health, detail: detail.into(), since };
+        let checks = [(Part::App, check(Health::Good, "Running", 0)), (Part::Internet, check(Health::Good, "Working", 3000)), (Part::Portal, check(Health::Good, "BITS Pilani answers", 3000)), (Part::Login, check(Health::Good, "The last login worked", 3000)), (Part::Vpn, check(Health::Attention, "CloudflareWARP appears to be blocking BITS Pilani", 4000)), (Part::Notifications, check(Health::Idle, "Turned off in the settings", 0))].into();
+        ui.set_health(ModelRc::new(VecModel::from(forms::health(&checks, true, None, 4320))));
+        let entry = |time, level, part, text: &str| Entry { time, level, program: "watcher".into(), part, text: text.into() };
+        ui.set_log(ModelRc::new(VecModel::from(forms::log(vec![entry(4000, Level::Warn, Part::Vpn, "CloudflareWARP appears to be blocking BITS Pilani"), entry(3000, Level::Info, Part::Login, "logged in to BITS Pilani"), entry(0, Level::Info, Part::App, "started version 0.1.0")], false, 4320))));
+        ui.set_log_folder("C:\\Users\\you\\AppData\\Local\\fortinet-auto-login".into());
+    }
+    save("activity", 940, 1150, 1.0);
     ui.set_tab(Tab::Setup);
     save("setup-find", 940, 640, 1.0);
     ui.set_step(Step::Busy);
@@ -132,8 +173,14 @@ fn main() {
     ui.set_tab(Tab::Settings);
     ui.set_advanced(false);
     phone("phone-settings");
-    ui.set_tab(Tab::About);
-    phone("phone-about");
+    ui.set_tab(Tab::Help);
+    phone("phone-help");
+    ui.set_tab(Tab::Activity);
+    phone("phone-activity");
+    ui.set_tab(Tab::Report);
+    phone("phone-report");
+    ui.set_tab(Tab::Welcome);
+    phone("phone-welcome");
     ui.set_tab(Tab::Edit);
     save("phone-edit", 393, 1100, 1.0);
 }
