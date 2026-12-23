@@ -1,0 +1,7 @@
+FireKnock
+Copyright 2026 Rushil Dharwal
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party libraries keep their own licences. The Barlow typeface is under the
+SIL Open Font License (see crates/ui/ui/fonts/OFL.txt).

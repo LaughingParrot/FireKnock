@@ -16,6 +16,7 @@ A complete rewrite in Rust, now called FireKnock.
 - Can delete everything it has kept, from its settings or while uninstalling on
   Windows.
 - Downloads are signed by GitHub, and the Android app with its own key.
+- Is under the Apache License 2.0.
 
 ## 1.0.1 and earlier
 

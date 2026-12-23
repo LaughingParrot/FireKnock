@@ -409,6 +409,5 @@ asked.
   `diagnose` first and run it on campus before settling on the TLS library.
 - **Custom pages.** Administrators can redesign the portal page. Reading the
   form and allowing overrides should cover most of them, but not all.
-- **Licences.** The project uses CC BY 4.0, chosen by the owner. Creative Commons
-  advises against its licences for software. Check that Slint's royalty-free
-  terms and attribution suit it, on desktop and Android, before the first release.
+- **Licences.** The project uses the Apache License 2.0, chosen by the owner. Check
+  that Slint's royalty-free terms and attribution suit it, on desktop and Android, before the first release.

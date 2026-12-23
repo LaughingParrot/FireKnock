@@ -214,8 +214,8 @@ the app works, the [changelog](CHANGELOG.md) for what's new, and
 
 ## Licence
 
-[CC BY 4.0](LICENSE). Third-party libraries keep their own licences. The Barlow
-typeface is under the [SIL Open Font License](crates/ui/ui/fonts/OFL.txt).
+[Apache License 2.0](LICENSE). Third-party libraries keep their own licences. The
+Barlow typeface is under the [SIL Open Font License](crates/ui/ui/fonts/OFL.txt).
 
 This is an independent project. It isn't made by, affiliated with or endorsed by
 Fortinet, Inc. Fortinet is a trademark of Fortinet, Inc.
