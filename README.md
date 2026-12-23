@@ -5,9 +5,9 @@ Built in Rust, for any standard FortiGate portal. BITS Pilani is a ready-made
 preset.
 
 > **Not yet tested on a real FortiGate.** So far, logins have been tested only
-> against a simulated portal, on Windows and in an Android emulator. The
-> background part's tests also pass on Ubuntu. Not tested yet: a real phone, the
-> Linux window, and anything on macOS. See the
+> against a simulated portal, on Windows and in an Android emulator. On Ubuntu and
+> macOS, it builds and the background part's tests pass, but nobody has tried the
+> window or the tray icon there. It hasn't run on a real phone either. See the
 > [design](docs/superpowers/specs/2026-12-23-rust-fortinet-login-design.md).
 
 ## Install
