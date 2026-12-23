@@ -150,19 +150,26 @@ export component CopyRow inherits HorizontalLayout {
     spacing: 14px;
     padding-top: 6px;
     padding-bottom: 6px;
-    Text { width: 90px; text: label; color: Theme.soft; font-size: 15px; vertical-alignment: center; }
-    value := TextInput {
-        text: root.text;
-        read-only: true;
-        color: white;
-        font-size: 15px;
-        single-line: true;
-        vertical-alignment: center;
+    Text { width: 84px; text: label; color: Theme.soft; font-size: 15px; vertical-alignment: center; }
+    // Long text is cut off, so the button always fits.
+    Rectangle {
+        clip: true;
+        min-width: 0px;
         horizontal-stretch: 1;
-        selection-background-color: Theme.rose;
-        selection-foreground-color: Theme.ink;
-        accessible-role: text-input;
-        accessible-label: root.label;
+        value := TextInput {
+            width: 100%;
+            height: 100%;
+            text: root.text;
+            read-only: true;
+            color: white;
+            font-size: 15px;
+            single-line: true;
+            vertical-alignment: center;
+            selection-background-color: Theme.rose;
+            selection-foreground-color: Theme.ink;
+            accessible-role: text-input;
+            accessible-label: root.label;
+        }
     }
     Btn {
         text: copied ? "Copied" : "Copy";
@@ -170,6 +177,11 @@ export component CopyRow inherits HorizontalLayout {
         property <bool> copied;
         clicked => { value.select-all(); value.copy(); value.clear-selection(); copied = true; }
     }
+}
+
+/// Buttons that continue on the next line when they don't fit.
+export component Buttons inherits FlexboxLayout {
+    spacing: 10px;
 }
 
 export component Panel inherits Rectangle {
@@ -198,7 +210,7 @@ export component Row inherits Rectangle {
             horizontal-stretch: 0;
             HorizontalLayout {
                 spacing: 10px;
-                if value != "": Text { text: value; color: white; font-size: 15px; horizontal-alignment: right; vertical-alignment: center; }
+                Text { text: value; color: white; font-size: 15px; horizontal-alignment: right; vertical-alignment: center; }
                 @children
             }
         }
@@ -235,11 +247,12 @@ export component Busy inherits Rectangle {
 }
 
 export component Page inherits Flickable {
+    in property <bool> narrow;
     content-height: body.preferred-height;
     content-width: self.width;
     body := VerticalLayout {
         width: root.width;
-        padding: 30px;
+        padding: narrow ? 18px : 30px;
         spacing: 16px;
         alignment: start;
         @children

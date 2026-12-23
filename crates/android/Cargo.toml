@@ -1,0 +1,19 @@
+[package]
+name = "fortinet-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Empty on computers. The Gradle project in `android/` builds and packs it.
+[lib]
+crate-type = ["cdylib"]
+
+[target."cfg(target_os = \"android\")".dependencies]
+fortinet-core = { version = "0.1.0", path = "../core" }
+fortinet-ui = { version = "0.1.0", path = "../ui" }
+fortinet-watcher = { version = "0.1.0", path = "../watcher" }
+jni = "0.22.4"
+rustls-platform-verifier = "0.7.1"
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06"] }

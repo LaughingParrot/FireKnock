@@ -5,18 +5,76 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+description = "Logs you back in to Wi-Fi that uses a FortiGate login page"
+authors = ["Rushil Dharwal"]
 
 [dependencies]
-auto-launch = "0.6.1"
 fortinet-core = { version = "0.1.0", path = "../core" }
-slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2"] }
 toml = "1.2.3"
 url = "2.5.9"
 
+[target."cfg(not(target_os = \"android\"))".dependencies]
+auto-launch = "0.6.1"
+slint = { version = "1.19.1", default-features = false, features = ["backend-winit", "renderer-software", "accessibility"] }
+
+# Loads the font library when the app starts, so building needs no system packages.
+[target."cfg(target_os = \"linux\")".dependencies]
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+
+[target."cfg(target_os = \"android\")".dependencies]
+fortinet-watcher = { version = "0.1.0", path = "../watcher" }
+
 [build-dependencies]
 slint-build = "1.19.1"
+
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
 png = "0.18.1"
 tempfile = "3.27.0"
+
+# Installers: `cargo packager --release -p fortinet-ui`
+[package.metadata.packager]
+product-name = "Fortinet Auto Login"
+identifier = "io.github.laughingparrot.fortinetautologin"
+category = "Utility"
+before-packaging-command = "cargo build --release -p fortinet-ui -p fortinet-watcher"
+binaries-dir = "../../target/release"
+out-dir = "../../target/packages"
+binaries = [{ path = "fortinet-ui", main = true }, { path = "fortinet-watcher" }]
+icons = ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"]
+license-file = "../../LICENSE"
+
+[package.metadata.packager.deb]
+depends = ["libfontconfig1", "libxkbcommon0"]
+
+[package.metadata.packager.nsis]
+appdata-paths = ["$LOCALAPPDATA/fortinet-auto-login"]
+# The background program must end before its file can be replaced or removed.
+preinstall-section = """
+!macro StopWatcher
+  ${If} ${FileExists} "$INSTDIR\\fortinet-watcher.exe"
+    nsExec::Exec '"$INSTDIR\\fortinet-watcher.exe" stop'
+    Pop $0
+    ${If} $0 == 0
+      Sleep 3000
+    ${EndIf}
+    nsis_tauri_utils::KillProcess "fortinet-watcher.exe"
+    Pop $0
+    Sleep 300
+  ${EndIf}
+!macroend
+
+Section StopWatcher
+  !insertmacro StopWatcher
+SectionEnd
+
+Section un.StopWatcher
+  !insertmacro StopWatcher
+  DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "Fortinet Auto Login"
+  DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run" "Fortinet Auto Login"
+SectionEnd
+"""

@@ -4,16 +4,19 @@ Logs you back in to Wi-Fi that uses a FortiGate login page, without a browser.
 Built in Rust, for any standard FortiGate portal. BITS Pilani is a ready-made
 preset.
 
-> **In development.** The window and the background watcher work on Windows
-> against a simulated portal. They haven't been tested on a real FortiGate, on
-> macOS or on Linux yet, and VPN handling has been tested only with a simulated
-> VPN. Installers and the Android app are still to come. See the
+> **Not yet tested on a real FortiGate.** So far, logins have been tested only
+> against a simulated portal, on Windows and in an Android emulator. The
+> background part's tests also pass on Ubuntu. Not tested yet: a real VPN, the
+> Windows installer, the Linux window, and anything on macOS. See the
 > [design](docs/superpowers/specs/2026-12-23-rust-fortinet-login-design.md).
 
-## Try it
+## Install
 
-You need [Rust](https://rustup.rs). On Windows, you also need the Visual Studio
-C++ build tools.
+There are no downloads yet, so build it yourself. You need
+[Rust](https://rustup.rs). On Windows, you also need the Visual Studio C++ build
+tools.
+
+### Windows, macOS and Linux
 
 ```
 cargo build --release
@@ -27,7 +30,39 @@ The app is two programs, which must stay in the same folder:
 - `fortinet-ui` is the window. Open it to change settings or see what happened.
 - `fortinet-watcher` runs in the background and does the logging in.
 
-### Without the window
+To make an installer for the system you're on:
+
+```
+cargo install cargo-packager --version 0.11.8 --locked
+cargo packager --release -p fortinet-ui
+```
+
+It's saved in `target/packages`. Before you uninstall, remove your networks in the
+app. Otherwise their passwords stay in your system's password store.
+
+### Android
+
+You need Android 9 or later. To build, you need a Java development kit (17 or
+later) and the Android SDK with `platforms;android-36` and `ndk;30.0.16248370`.
+Set `ANDROID_HOME` to the SDK's folder, then:
+
+```
+rustup target add aarch64-linux-android x86_64-linux-android
+cd android
+./gradlew assembleDebug
+```
+
+Install `android/app/build/outputs/apk/debug/app-debug.apk` on your phone. While
+automatic login is on, Android shows a notification for it. If your phone stops
+the app in the background, turn off battery optimisation for it in Android's
+settings.
+
+## Share a network
+
+Open a network's settings and copy its **Share** line. Others can paste it during
+setup, where the portal address goes. It has no username or password.
+
+## Without the window
 
 ```
 cd target/release
@@ -53,6 +88,10 @@ shows the portal's address, so you can add it to the VPN's exceptions (often
 called split tunnelling). It carries on by itself once the portal can be
 reached. Until then, automatic login doesn't work with that VPN.
 
+For Mullvad, Proton VPN, Tailscale, WireGuard and Cloudflare WARP, the warning
+names the setting to change. Often it's the one that allows your local network,
+because most portals have a private address.
+
 ## Report a portal that doesn't work
 
 While connected to the Wi-Fi and logged out, run `fortinet-watcher diagnose`. It
@@ -63,7 +102,8 @@ names of your network adapters.
 ## Privacy and safety
 
 - Your password goes only to the exact portal address you added, and is kept in
-  your system's password store.
+  your system's password store. On Android, it's encrypted with a key held by
+  Android Keystore.
 - Certificates are always checked. You can approve one specific certificate, but
   you can't turn the check off.
 - The app contacts only your portal, DNS and the check website, which you can

@@ -1,0 +1,45 @@
+//! On Android the watcher is a service of the same app, so there is no other
+//! program to run.
+use fortinet_core::store::Store;
+use fortinet_watcher::commands;
+use std::sync::OnceLock;
+
+/// Starts the service. Set by the app.
+pub static START: OnceLock<fn() -> Result<(), String>> = OnceLock::new();
+
+pub fn start() -> Result<(), String> {
+    START.get().ok_or("the app isn't ready yet")?()
+}
+
+pub fn set_password(name: &str, password: &str) -> Result<(), String> {
+    commands::set_password(&Store::open()?, name, password)
+}
+
+pub fn remove(name: &str) -> Result<(), String> {
+    commands::remove(&Store::open()?, name)
+}
+
+pub fn login(name: &str) -> Result<(i32, String), String> {
+    commands::login(&Store::open()?, name).map(|(code, text)| (code.into(), text))
+}
+
+/// The app looks for this file when the phone starts.
+fn marker() -> Result<std::path::PathBuf, String> {
+    Ok(Store::open()?.dir.join("autostart"))
+}
+
+pub fn autostart() -> bool {
+    marker().is_ok_and(|m| m.exists())
+}
+
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    let marker = marker()?;
+    match if on { std::fs::write(marker, "") } else { std::fs::remove_file(marker) } {
+        Err(e) if on || e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+pub fn old_version_starts() -> bool {
+    false
+}

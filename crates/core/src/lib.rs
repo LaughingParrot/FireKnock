@@ -8,3 +8,4 @@ pub mod portal;
 pub mod schedule;
 pub mod store;
 pub mod vpn;
+pub mod wake;

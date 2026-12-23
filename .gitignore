@@ -2,3 +2,9 @@
 *.pdb
 # Local reports from "diagnose"
 diagnose-*.txt
+# Android
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/.kotlin/

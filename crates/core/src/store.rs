@@ -1,6 +1,7 @@
 //! Files in the user's app folder. The window and the watcher talk through them.
 use crate::config::Config;
 use crate::vpn::Memory;
+use crate::wake::wake;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
@@ -23,6 +24,8 @@ pub struct State {
     pub expires_at: Option<u64>,
     /// The connected VPN, if any.
     pub vpn: Option<String>,
+    /// How to let the portal through this VPN, if it's a known one.
+    pub vpn_advice: Option<String>,
     /// Whether the portal can be reached past that VPN, if known.
     pub direct: Option<bool>,
 }
@@ -55,12 +58,26 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+#[cfg(not(target_os = "android"))]
+fn default_dir() -> Result<PathBuf, String> {
+    Ok(directories::ProjectDirs::from("", "", "fortinet-auto-login").ok_or("can't find your settings folder")?.config_local_dir().to_path_buf())
+}
+
+/// The app's private folder, which only Android can name.
+#[cfg(target_os = "android")]
+pub static APP_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+fn default_dir() -> Result<PathBuf, String> {
+    APP_DIR.get().cloned().ok_or("the app's folder isn't known yet".into())
+}
+
 impl Store {
     /// `FORTINET_AUTO_LOGIN_DIR` overrides the folder, which tests rely on.
     pub fn open() -> Result<Self, String> {
         let dir = match std::env::var_os("FORTINET_AUTO_LOGIN_DIR") {
             Some(d) => d.into(),
-            None => directories::ProjectDirs::from("", "", "fortinet-auto-login").ok_or("can't find your settings folder")?.config_local_dir().to_path_buf(),
+            None => default_dir()?,
         };
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         Ok(Self { dir })
@@ -80,11 +97,18 @@ impl Store {
 
     pub fn save_config(&self, config: &Config) -> Result<(), String> {
         config.validate()?;
-        replace(&self.config_path(), &config.to_text())
+        self.ask("config.toml", &config.to_text())
     }
 
     pub fn config_changed_at(&self) -> Option<SystemTime> {
         fs::metadata(self.config_path()).and_then(|m| m.modified()).ok()
+    }
+
+    /// Writes a file the watcher acts on.
+    fn ask(&self, file: &str, text: &str) -> Result<(), String> {
+        replace(&self.dir.join(file), text)?;
+        wake();
+        Ok(())
     }
 
     pub fn state(&self) -> Option<State> {
@@ -104,7 +128,7 @@ impl Store {
     }
 
     pub fn request_vpn(&self, request: &VpnRequest) -> Result<(), String> {
-        replace(&self.dir.join("vpn-request"), &serde_json::to_string(request).map_err(|e| e.to_string())?)
+        self.ask("vpn-request", &serde_json::to_string(request).map_err(|e| e.to_string())?)
     }
 
     pub fn take_vpn_request(&self) -> Option<VpnRequest> {
@@ -116,7 +140,7 @@ impl Store {
 
     /// Asks a running watcher to log in now.
     pub fn request_login(&self) -> Result<(), String> {
-        replace(&self.dir.join("login-now"), "")
+        self.ask("login-now", "")
     }
 
     pub fn take_login_request(&self) -> bool {
@@ -125,13 +149,15 @@ impl Store {
 
     /// While paused, the watcher neither checks nor logs in.
     pub fn set_paused(&self, paused: bool) -> Result<(), String> {
-        let path = self.dir.join("paused");
         if paused {
-            return replace(&path, "");
+            return self.ask("paused", "");
         }
-        match fs::remove_file(path) {
+        match fs::remove_file(self.dir.join("paused")) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-            _ => Ok(()),
+            _ => {
+                wake();
+                Ok(())
+            }
         }
     }
 
@@ -141,7 +167,7 @@ impl Store {
 
     /// Asks a running watcher to end.
     pub fn request_stop(&self) -> Result<(), String> {
-        replace(&self.dir.join("stop"), "")
+        self.ask("stop", "")
     }
 
     pub fn take_stop_request(&self) -> bool {

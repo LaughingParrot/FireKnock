@@ -74,6 +74,8 @@ fn main() {
     ui.set_tab(Tab::Vpns);
     ui.set_vpns(ModelRc::new(VecModel::from(forms::vpns(&config, &memory))));
     save("vpns", 940, 640, 1.0);
+    ui.set_tab(Tab::About);
+    save("about", 940, 640, 1.0);
     ui.set_tab(Tab::Networks);
     save("networks", 940, 640, 1.0);
     ui.set_tab(Tab::Settings);
@@ -106,4 +108,32 @@ fn main() {
     ui.set_done_text("You are online through BITS Pilani.".into());
     ui.set_autostart(true);
     save("setup-done", 940, 640, 1.0);
+
+    // The same screens on a phone.
+    let phone = |name: &str| save(name, 393, 800, 1.0);
+    ui.set_phone(true);
+    phone("phone-done");
+    ui.set_step(Step::Find);
+    phone("phone-find");
+    ui.set_step(Step::SignIn);
+    phone("phone-sign-in");
+    ui.set_tab(Tab::Status);
+    ui.set_status(view("online", true, false));
+    phone("phone-status");
+    ui.set_status(view("rejected", true, false));
+    phone("phone-rejected");
+    let mut v = forms::status(&config, Some(&State { status: "online".into(), vpn: Some("Unknown VPN".into()), direct: Some(false), ..State::default() }), &Memory::default(), true, false, 0);
+    (v.vpn_portal, v.vpn_waiting) = ("x".into(), true);
+    (v.problem, v.problem_text) = ("Your VPN blocks automatic login".into(), "In your VPN's settings, leave Fortinet Auto Login out of the VPN. This is often called split tunnelling or excluded apps.".into());
+    ui.set_status(v);
+    phone("phone-vpn");
+    ui.set_tab(Tab::Networks);
+    phone("phone-networks");
+    ui.set_tab(Tab::Settings);
+    ui.set_advanced(false);
+    phone("phone-settings");
+    ui.set_tab(Tab::About);
+    phone("phone-about");
+    ui.set_tab(Tab::Edit);
+    save("phone-edit", 393, 1100, 1.0);
 }

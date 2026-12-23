@@ -1,7 +1,11 @@
 //! The window. It edits settings and shows what the watcher is doing. Checks,
 //! logins and passwords belong to the watcher program.
 pub mod forms;
+#[cfg(not(target_os = "android"))]
 mod watcher;
+#[cfg(target_os = "android")]
+#[path = "watcher_phone.rs"]
+pub mod watcher;
 
 slint::include_modules!();
 
@@ -30,7 +34,10 @@ pub fn start_in_background() -> Result<(), String> {
 
 pub fn run() -> Result<(), String> {
     let store = Store::open()?;
+    // Android itself keeps to one window.
+    #[cfg(not(target_os = "android"))]
     let lock = std::fs::File::create(store.dir.join("window.lock")).map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "android"))]
     if lock.try_lock().is_err() {
         // Bring the open window forward instead.
         return std::fs::write(store.dir.join(SHOW), "").map_err(|e| e.to_string());
@@ -184,7 +191,7 @@ fn back_to(ui: &AppWindow, step: Step, error: &str) {
 }
 
 /// Saves the network turned off, so the watcher can't use it before it's tested.
-fn save_new(store: &Store, found: &Found, username: &str, made: &RefCell<Option<String>>) -> Result<String, String> {
+fn save_new(store: &Store, found: &Found, username: &str, shared: &RefCell<Option<Profile>>, made: &RefCell<Option<String>>) -> Result<String, String> {
     let mut config = store.config()?;
     let name = found.name.trim().to_string();
     if let Some(old) = made.borrow().as_ref() {
@@ -193,9 +200,10 @@ fn save_new(store: &Store, found: &Found, username: &str, made: &RefCell<Option<
     if config.profile(&name).is_some() {
         return Err(format!("You already have a network named {name}. Choose another name."));
     }
-    let base = preset();
     let mut p = Profile::new(&name, &found.portal, username.trim());
-    if Url::parse(&found.portal).is_ok_and(|u| base.owns(&u)) {
+    // Settings shared by someone else come before the preset.
+    let base = shared.borrow().clone().into_iter().chain([preset()]).find(|b| Url::parse(&found.portal).is_ok_and(|u| b.owns(&u)));
+    if let Some(base) = base {
         p = Profile { name: name.clone(), username: p.username, ..base };
     }
     p.enabled = false;
@@ -217,8 +225,12 @@ fn set_enabled(store: &Store, name: &str, on: bool) -> Result<Config, String> {
 /// Connects every button. Keep the returned timer for as long as the window is open.
 pub fn connect(ui: &AppWindow, store: Store) -> Timer {
     let weak: Weak<AppWindow> = ui.as_weak();
+    ui.set_phone(cfg!(target_os = "android"));
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
     // The network made by the setup that is open now, if any.
     let made: Rc<RefCell<Option<String>>> = Rc::default();
+    // The network someone shared, if the setup started from one.
+    let shared: Rc<RefCell<Option<Profile>>> = Rc::default();
 
     // Gives each callback its own handles to the window and the store.
     macro_rules! on {
@@ -326,22 +338,37 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
         Ok(u) => look_at(&ui, &store, u),
         Err(e) => ui.set_error(e.into()),
     });
-    on!(on_use_address, |ui, store, text| match forms::portal_address(&text) {
-        Ok(u) => look_at(&ui, &store, u),
-        Err(e) => ui.set_error(e.into()),
-    });
+    {
+        let shared = shared.clone();
+        on!(on_use_address, |ui, store, text| {
+            shared.take();
+            let portal = if text.trim_start().starts_with('{') {
+                Profile::from_shared(&text).and_then(|p| {
+                    let portal = p.portal_url()?;
+                    shared.replace(Some(p));
+                    Ok(portal)
+                })
+            } else {
+                forms::portal_address(&text)
+            };
+            match portal {
+                Ok(u) => look_at(&ui, &store, u),
+                Err(e) => ui.set_error(e.into()),
+            }
+        });
+    }
     on!(on_approve, |ui, _store| {
         ui.set_can_skip(false);
         back_to(&ui, Step::SignIn, "");
     });
     {
-        let made = made.clone();
+        let (made, shared) = (made.clone(), shared.clone());
         on!(on_test_login, |ui, store| {
             let (found, username, password) = (ui.get_found(), ui.get_username(), ui.get_password());
             if username.is_empty() || password.is_empty() {
                 return;
             }
-            report(&ui, save_new(&store, &found, &username, &made), |name| {
+            report(&ui, save_new(&store, &found, &username, &shared, &made), |name| {
                 ui.set_busy_text("Testing your login".into());
                 ui.set_step(Step::Busy);
                 let store = store.clone();
@@ -374,11 +401,11 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
         });
     }
     {
-        let made = made.clone();
+        let (made, shared) = (made.clone(), shared.clone());
         on!(on_skip_test, |ui, store| {
             // Save again, in case the details changed after the test.
             let password = ui.get_password();
-            let result = save_new(&store, &ui.get_found(), &ui.get_username(), &made).and_then(|name| {
+            let result = save_new(&store, &ui.get_found(), &ui.get_username(), &shared, &made).and_then(|name| {
                 watcher::set_password(&name, &password)?;
                 set_enabled(&store, &name, true).map(|_| name)
             });
@@ -400,6 +427,7 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
         report(&ui, result, |()| open_tab(&ui, &store, Tab::Status));
     });
 
+    background(ui, watcher::old_version_starts, |ui, starts| ui.set_old_version(starts));
     match store.config() {
         Ok(c) if c.profiles.is_empty() => open_setup(ui),
         _ => open_tab(ui, &store, Tab::Status),

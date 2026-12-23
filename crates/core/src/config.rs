@@ -94,7 +94,9 @@ impl Default for Check {
 }
 impl Default for Timing {
     fn default() -> Self {
-        Self { check_seconds: 60, near_expiry_seconds: 5, timeout_seconds: 10, retry_seconds: vec![2, 4, 8, 16, 30], vpn_check_minutes: 5 }
+        // A phone hears about lost logins from Android, and has a battery to save.
+        let check_seconds = if cfg!(target_os = "android") { 900 } else { 60 };
+        Self { check_seconds, near_expiry_seconds: 5, timeout_seconds: 10, retry_seconds: vec![2, 4, 8, 16, 30], vpn_check_minutes: 5 }
     }
 }
 
@@ -115,6 +117,20 @@ impl Profile {
             password_field: None,
             extra_fields: BTreeMap::new(),
         }
+    }
+
+    /// One line to give to others. It leaves out who you are, and the certificate,
+    /// which each person must approve for themselves.
+    pub fn share(&self) -> String {
+        let p = Self { username: String::new(), certificate: None, adapter: None, ..self.clone() };
+        serde_json::to_string(&p).expect("a network is always valid JSON")
+    }
+
+    pub fn from_shared(text: &str) -> Result<Self, String> {
+        let p: Self = serde_json::from_str(text.trim()).map_err(|_| "This isn't a complete shared network.")?;
+        let p = Self { username: String::new(), certificate: None, adapter: None, ..p };
+        p.portal_url()?;
+        Ok(p)
     }
 
     pub fn portal_url(&self) -> Result<Url, String> {

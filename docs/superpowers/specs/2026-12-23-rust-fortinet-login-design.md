@@ -94,7 +94,7 @@ not as code.
 | Allow unencrypted HTTP portal | off |
 | Expected session length | 240 minutes |
 | Send keepalives while online, and how often | off, 5 minutes |
-| Limit to Wi-Fi names | none |
+| Limit to Wi-Fi names | none (not built yet) |
 | Network adapter | Automatic |
 
 ### General settings
@@ -112,7 +112,7 @@ not as code.
 | Rejected logins before stopping | 1 |
 | Notifications | on |
 | Start at sign-in | Asked during setup |
-| Log level | Normal |
+| Log level | Normal (not built yet) |
 
 The window shows common settings first and the rest under "Advanced". Each has
 a reset button. Invalid values are explained and never replace a working
@@ -249,6 +249,26 @@ counts while the internet is down.
 - Reaching the portal shows the exception works for the portal, not that login
   will succeed. If the login page doesn't provide the token directly, ask the
   user to add the check website to the exception too.
+
+### Known VPNs
+
+Attaching a connection to the Wi-Fi adapter already keeps it out of the VPN's
+tunnel. A kill switch is separate: firewall rules that drop whatever leaves by
+another adapter. What their public source code allows:
+
+| VPN | Kill switch | What lets the portal through |
+|---|---|---|
+| Mullvad | Always on | "Local network sharing" allows all private addresses, such as `172.16.0.0/12`. Split tunneling allows one app |
+| Proton VPN | Optional | "Allow LAN connections" allows private addresses. Split tunneling allows one app |
+| WireGuard for Windows | On if a tunnel with one peer takes all traffic | Nothing, except clearing "Block untunneled traffic" |
+| Tailscale | Only with an exit node | Local network access for the exit node |
+| OpenVPN | Only if the server asks for it (`block-local`) | Nothing. If only DNS is blocked, the saved address is used |
+| Cloudflare WARP | Not open source | Its list of excluded addresses |
+
+Most portals have a private address, so a local network setting is often enough.
+When the VPN is recognised, the warning names its setting. The app never changes
+a VPN's rules itself: that needs administrator rights, and would open a hole in
+protection the user chose.
 
 ## Resource use
 

@@ -1,13 +1,10 @@
 //! Background program and commands for Fortinet Auto Login.
-mod diagnose;
-mod watch;
 
-use fortinet_core::config::{Config, Profile};
+use fortinet_core::config::Profile;
 use fortinet_core::http::{Cookies, NetError};
-use fortinet_core::login::{Outcome, log_in};
-use fortinet_core::{credentials, net, vpn};
+use fortinet_watcher::{commands, diagnose, watch};
 use std::io::{IsTerminal, Write};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 use fortinet_core::store::{Store, duration, now};
 
 const HELP: &str = "\
@@ -25,13 +22,27 @@ Fortinet Auto Login
   remove <name>                   Remove a network and its password
 ";
 
+struct Desktop;
+
+impl watch::Host for Desktop {
+    fn notify(&self, title: &str, text: &str) -> Result<(), String> {
+        notify_rust::Notification::new().appname("Fortinet Auto Login").summary(title).body(text).show().map(|_| ()).map_err(|e| e.to_string())
+    }
+    fn open_window(&self) {
+        open_window();
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // The window reads these codes, so keep them the same.
     if let ["login", name] = args[..] {
-        return match Store::open().and_then(|s| login(&s, name)) {
-            Ok(code) => ExitCode::from(code),
+        return match Store::open().and_then(|s| commands::login(&s, name)) {
+            Ok((code, text)) => {
+                println!("{text}");
+                ExitCode::from(code)
+            }
             Err(e) => {
                 eprintln!("Error: {e}");
                 ExitCode::FAILURE
@@ -57,18 +68,13 @@ fn command(args: &[&str]) -> Result<(), String> {
         }
         ["add", name, portal, username] => add(&store, Profile::new(name, portal, username)),
         ["set-password", name] => {
-            let (_, p) = find(&store, name)?;
-            let password = read_password(&p.name)?;
-            if password.is_empty() {
-                return Err("no password was entered".into());
-            }
-            credentials::save(&p, &password)?;
-            store.request_login()?;
+            let (_, p) = commands::find(&store, name)?;
+            commands::set_password(&store, &p.name, &read_password(&p.name)?)?;
             println!("Password saved for {}.", p.name);
             Ok(())
         }
         ["trust", name] => trust(&store, name),
-        ["run"] => watch::run(store),
+        ["run"] => watch::run(store, &Desktop),
         ["stop"] => {
             if !store.watcher_running() {
                 return Err("the watcher isn't running".into());
@@ -93,11 +99,8 @@ fn command(args: &[&str]) -> Result<(), String> {
             Ok(())
         }
         ["remove", name] => {
-            let (mut config, p) = find(&store, name)?;
-            credentials::delete(&p)?;
-            config.profiles.retain(|o| o.name != p.name);
-            store.save_config(&config)?;
-            println!("Removed {}.", p.name);
+            commands::remove(&store, name)?;
+            println!("Removed {name}.");
             Ok(())
         }
         [] | ["help" | "--help" | "-h"] => {
@@ -118,12 +121,6 @@ fn add(store: &Store, p: Profile) -> Result<(), String> {
     Ok(())
 }
 
-fn find(store: &Store, name: &str) -> Result<(Config, Profile), String> {
-    let config = store.config()?;
-    let p = config.profile(name).cloned().ok_or_else(|| format!("no network is named \"{name}\""))?;
-    Ok((config, p))
-}
-
 /// Never an argument, because other programs can see those.
 fn read_password(name: &str) -> Result<String, String> {
     if std::io::stdin().is_terminal() {
@@ -135,7 +132,7 @@ fn read_password(name: &str) -> Result<String, String> {
 }
 
 fn trust(store: &Store, name: &str) -> Result<(), String> {
-    let (mut config, p) = find(store, name)?;
+    let (mut config, p) = commands::find(store, name)?;
     let url = p.portal_url()?.join(&p.login_path).map_err(|e| e.to_string())?;
     let fingerprint = match watch::client(&config).get(&url, &mut Cookies::default()) {
         Ok(_) => {
@@ -164,39 +161,6 @@ fn trust(store: &Store, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Returns 0 if logged in, 10 if already online, 11 if rejected, 12 if unreachable
-/// and 13 if the portal can't be used.
-fn login(store: &Store, name: &str) -> Result<u8, String> {
-    let (config, p) = find(store, name)?;
-    let password = credentials::load(&p)?.ok_or("no password is saved. Use set-password first")?;
-    let client = watch::client(&config);
-    let link = match vpn::find_portal(&client, &config.check) {
-        fortinet_core::login::Online::Yes => {
-            println!("Already online.");
-            return Ok(10);
-        }
-        fortinet_core::login::Online::Portal(l) => Some(l),
-        _ => None,
-    };
-    let outcome = if vpn::connected(&net::adapters()).is_some() {
-        let saved = store.memory().addresses.get(&p.portal).copied();
-        vpn::log_in_past(&client, &config, &p, &password, link.as_ref(), saved)
-    } else {
-        log_in(&client, &config.check, &p, &password, link.as_ref())
-    };
-    let (code, text) = match outcome {
-        Outcome::LoggedIn(_) => {
-            vpn::remember(store, &p);
-            (0, format!("Logged in to {}.", p.name))
-        }
-        Outcome::Rejected => (11, "The portal rejected your username or password.".into()),
-        Outcome::Network(e) => (12, format!("Couldn't reach the portal: {e}.")),
-        Outcome::Unsupported(e) | Outcome::Unexpected(e) | Outcome::NoForm(e) => (13, format!("Couldn't log in: {e}.")),
-    };
-    println!("{text}");
-    Ok(code)
-}
-
 fn status(store: &Store) {
     if !store.watcher_running() {
         println!("The watcher isn't running.");
@@ -218,5 +182,15 @@ fn status(store: &Store) {
     }
     if let Some(e) = s.expires_at.filter(|e| *e > now()) {
         println!("Next login: in about {}", duration(e - now()));
+    }
+}
+
+/// Opens the window next to this program, for problems only the user can fix.
+fn open_window() {
+    let Ok(here) = std::env::current_exe() else { return };
+    let window = here.with_file_name(format!("fortinet-ui{}", std::env::consts::EXE_SUFFIX));
+    if window.exists() {
+        // It outlives this program, so it must not hold on to its output.
+        let _ = Command::new(window).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     }
 }

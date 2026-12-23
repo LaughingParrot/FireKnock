@@ -29,6 +29,29 @@ pub fn connected(adapters: &[Adapter]) -> Option<String> {
     Some(if generic { UNKNOWN.into() } else { label.to_string() })
 }
 
+/// The setting that lets a portal through a known VPN, for everything on the
+/// local network or for this app alone. Most portals have a private address, so
+/// a local network setting covers them. Taken from each VPN's source code; for
+/// the design, see "Known VPNs" in the spec.
+pub fn advice(adapters: &[Adapter]) -> Option<String> {
+    let about = &adapters.iter().find(|a| a.vpn)?.about;
+    let has = |word: &str| about.contains(word);
+    let text = if has("mullvad") {
+        "In Mullvad's VPN settings, turn on Local network sharing. Or add fortinet-watcher to Split tunneling, which lets out this app alone."
+    } else if has("proton") {
+        "In Proton VPN's advanced connection settings, turn on Allow LAN connections. Or exclude fortinet-watcher with Split tunneling, which lets out this app alone."
+    } else if has("tailscale") {
+        "In Tailscale's exit node menu, allow local network access."
+    } else if has("warp") {
+        "In the Cloudflare app, add this portal to the addresses excluded from WARP."
+    } else if has("wireguard") {
+        "In WireGuard, edit the tunnel and clear \"Block untunneled traffic (kill-switch)\". This turns the kill switch off for every app, so do it only if you accept that."
+    } else {
+        return None;
+    };
+    Some(text.into())
+}
+
 /// Remembers a login that worked, for later checks past a VPN.
 pub fn remember(store: &Store, p: &Profile) {
     let adapter = net::physical_adapter(p.adapter.as_deref());
@@ -48,7 +71,7 @@ pub fn remember(store: &Store, p: &Profile) {
 /// Recognises the network by its router, so "the portal should be reachable
 /// here" is only assumed where a login has worked before.
 pub fn place(adapter: Option<&Adapter>) -> Option<String> {
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, not(target_os = "android")))]
     if std::env::var_os("FORTINET_TEST_VPN").is_some() {
         return Some("test".into());
     }
@@ -154,6 +177,11 @@ impl Guard {
         self.next.get(portal).is_none_or(|n| now >= *n || n - now > 86_400)
     }
 
+    /// When to look next.
+    pub fn next(&self) -> Option<u64> {
+        self.next.values().min().copied()
+    }
+
     /// Look again at once, for example after the VPN changed.
     pub fn restart(&mut self) {
         *self = Self::default();
@@ -232,7 +260,7 @@ impl Route {
 pub fn probe(p: &Profile, saved: Option<IpAddr>) -> Result<Route, NetError> {
     let url = p.portal_url().map_err(NetError::Protocol)?;
     let (host, port) = (url.host_str().unwrap_or_default(), url.port_or_known_default().unwrap_or(443));
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, not(target_os = "android")))]
     if let Some(false) = net::pretend_vpn().map(|(_, open)| open) {
         return Err(NetError::Blocked);
     }
@@ -309,7 +337,7 @@ mod tests {
     const EVERY: u64 = 300;
 
     fn adapter(label: &str, vpn: bool) -> Adapter {
-        Adapter { index: 1, name: "x".into(), label: label.into(), physical: !vpn, vpn, gateway: false, router: None, ipv4: vec![], dns: vec![] }
+        Adapter { index: 1, name: "x".into(), label: label.into(), about: label.to_lowercase(), physical: !vpn, vpn, gateway: false, router: None, ipv4: vec![], dns: vec![] }
     }
 
     /// Runs checks as they fall due until `until`, and returns what happened when.
@@ -407,6 +435,16 @@ mod tests {
         m.worked(P, None, Some("59".into()));
         assert_eq!(m.places[P].len(), 50);
         assert!(m.been_here(P, Some(&"59".into())) && !m.been_here(P, Some(&"0".into())) && !m.been_here(P, None));
+    }
+
+    #[test]
+    fn advises_on_known_vpns() {
+        // WireGuard names the adapter after the user's tunnel, so only the driver tells.
+        let named = Adapter { about: "office wireguard tunnel".into(), ..adapter("office", true) };
+        assert!(advice(&[named]).unwrap().contains("Block untunneled traffic"));
+        assert!(advice(&[adapter("Wi-Fi", false), adapter("ProtonVPN", true)]).unwrap().contains("Allow LAN connections"));
+        assert_eq!(advice(&[adapter("Some VPN", true)]), None);
+        assert_eq!(advice(&[adapter("mullvad", false)]), None, "not a VPN adapter");
     }
 
     #[test]

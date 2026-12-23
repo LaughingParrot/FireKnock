@@ -60,9 +60,11 @@ fn from_first_run_to_a_changed_password() {
     ui.set_autostart(false); // leave this computer's sign-in items alone
     press(&ui, "Finish");
     wait(&ui, "the watcher", |ui| ui.get_status().line == "Online");
+    wait(&ui, "the time of the setup's login", |ui| ui.get_status().left > 0.9);
 
     online.store(false, Ordering::SeqCst);
-    wait(&ui, "a new login after expiry", |ui| ui.get_status().left > 0.9);
+    let renewed = online.clone();
+    wait(&ui, "a new login after expiry", move |_| renewed.load(Ordering::SeqCst));
 
     press(&ui, "Pause");
     wait(&ui, "the pause", |ui| ui.get_status().paused);

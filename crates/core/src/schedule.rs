@@ -12,6 +12,8 @@ pub enum Stopped {
 #[derive(Debug, Default)]
 pub struct Schedule {
     next: u64,
+    /// The last successful check.
+    checked: u64,
     pub expires: Option<u64>,
     failures: usize,
     rejected: u32,
@@ -25,8 +27,13 @@ impl Schedule {
         self.stopped.is_none() && (now >= self.next || self.next - now > 86_400)
     }
 
+    /// When to check next. `None` while stopped.
+    pub fn next(&self) -> Option<u64> {
+        self.stopped.is_none().then_some(self.next)
+    }
+
     pub fn online(&mut self, now: u64, c: &Config) {
-        (self.failures, self.unexpected) = (0, 0);
+        (self.failures, self.unexpected, self.checked) = (0, 0, now);
         let (slow, fast) = (c.timing.check_seconds, c.timing.near_expiry_seconds.min(c.timing.check_seconds));
         self.next = now + match self.expires {
             Some(e) if (e.saturating_sub(60)..=e + 120).contains(&now) => fast,
@@ -74,6 +81,13 @@ impl Schedule {
             self.stopped = None;
         }
         (self.next, self.failures, self.unexpected) = (0, 0, 0);
+    }
+
+    /// The user started using the phone, so check early unless that was just done.
+    pub fn look_early(&mut self, now: u64) {
+        if now.abs_diff(self.checked) >= 30 {
+            self.next = self.next.min(now);
+        }
     }
 
     /// The user changed something or pressed "Log in now".
@@ -142,6 +156,20 @@ mod tests {
         assert_eq!(s.stopped, Some(Stopped::Unexpected));
         s.network_changed();
         assert!(s.due(T));
+    }
+
+    #[test]
+    fn looks_early_but_not_too_often() {
+        let (c, mut s) = (Config::default(), Schedule::default());
+        s.online(T, &c);
+        s.look_early(T + 29);
+        assert!(!s.due(T + 29));
+        s.look_early(T + 30);
+        assert!(s.due(T + 30));
+        // A rejected password still waits for the user.
+        s.rejected(T, &c);
+        s.look_early(T + 100);
+        assert!(!s.due(T + 100));
     }
 
     #[test]

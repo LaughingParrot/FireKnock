@@ -69,6 +69,7 @@ pub fn network(p: &Profile) -> NetworkForm {
         user_field: text(&p.user_field),
         password_field: text(&p.password_field),
         extra: extra.join("; ").into(),
+        shared: p.share().into(),
     }
 }
 
@@ -136,18 +137,24 @@ pub fn vpns(c: &Config, memory: &Memory) -> Vec<VpnRow> {
 }
 
 /// Fills in what to ask when the connected VPN blocks a portal.
-fn ask(v: &mut StatusView, c: &Config, vpn: &str, memory: &Memory) {
+fn ask(v: &mut StatusView, c: &Config, vpn: &str, advice: Option<&str>, memory: &Memory) {
     let blocked = |p: &&Profile| p.enabled && matches!(memory.permission(vpn, &p.portal), Some(Permission::Waiting | Permission::Unsupported));
     let Some(p) = c.profiles.iter().find(blocked) else { return };
     let Ok(url) = p.portal_url() else { return };
     v.vpn_waiting = memory.permission(vpn, &p.portal) == Some(Permission::Waiting);
     v.vpn_portal = p.portal.as_str().into();
+    if cfg!(target_os = "android") {
+        // Phones make exceptions for apps, not for addresses.
+        v.problem = "Your VPN blocks automatic login".into();
+        v.problem_text = "In your VPN's settings, leave Fortinet Auto Login out of the VPN. This is often called split tunnelling or excluded apps. If \"Block connections without VPN\" is on in Android's settings, login can't work while the VPN is connected.".into();
+        return;
+    }
     v.vpn_host = url.host_str().unwrap_or_default().into();
     v.vpn_ip = memory.addresses.get(&p.portal).map(|a| a.to_string()).filter(|a| v.vpn_host != *a).unwrap_or_default().into();
     v.vpn_port = url.port_or_known_default().unwrap_or(443).to_string().into();
     if v.vpn_waiting {
         v.problem = format!("{vpn} may be blocking your login").into();
-        v.problem_text = format!("The VPN or a firewall appears to be blocking {}. Add this portal to the VPN's exceptions, sometimes called split tunnelling. Login continues as soon as it can be reached.", p.name).into();
+        v.problem_text = format!("The VPN or a firewall appears to be blocking {}. {} Login continues as soon as it can be reached.", p.name, advice.unwrap_or("Add this portal to the VPN's exceptions, sometimes called split tunnelling, or allow local network access.")).into();
     } else {
         v.problem = format!("Automatic login won't work with {vpn}").into();
         v.problem_text = format!("{} is blocked while this VPN is connected. Disconnect it, or add this portal to its exceptions.", p.name).into();
@@ -188,6 +195,7 @@ pub fn status(c: &Config, state: Option<&State>, memory: &Memory, running: bool,
             v.internet = "Working".into();
         }
         "" => say("Starting", "Starting", "Checking your connection."),
+        "no wifi" => say("No Wi-Fi", "No Wi-Fi", "You'll be logged in after you join your network."),
         "offline" => {
             say("Offline", "Offline", "Trying again by itself.");
             v.internet = "Not working".into();
@@ -220,7 +228,7 @@ pub fn status(c: &Config, state: Option<&State>, memory: &Memory, running: bool,
         v.direct = s.direct.map_or("Not checked here", |d| if d { "Available" } else { "Blocked" }).into();
         // A rejected password comes first, because an exception wouldn't fix it.
         if v.problem.is_empty() {
-            ask(&mut v, c, vpn, memory);
+            ask(&mut v, c, vpn, s.vpn_advice.as_deref(), memory);
         }
     }
     v
@@ -244,6 +252,19 @@ mod tests {
         apply_settings(&mut c, &s).unwrap();
         apply_network(&mut c, &n).unwrap();
         assert_eq!(c, config());
+    }
+
+    #[test]
+    fn sharing_leaves_out_who_you_are() {
+        let p = &config().profiles[0];
+        let text = p.share();
+        assert!(!text.contains("\"me\"") && !text.contains(&"a".repeat(64)) && !text.contains('\n'), "{text}");
+        let q = Profile::from_shared(&text).unwrap();
+        assert_eq!((&q.portal, &q.extra_fields), (&p.portal, &p.extra_fields));
+        // An approval in someone else's text must not count.
+        let forged = text.replacen('{', &format!("{{\"certificate\":\"{}\",", "b".repeat(64)), 1);
+        assert_eq!(Profile::from_shared(&forged).unwrap().certificate, None);
+        assert!(Profile::from_shared("{}").is_err());
     }
 
     #[test]

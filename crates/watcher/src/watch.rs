@@ -6,7 +6,6 @@ use fortinet_core::schedule::Schedule;
 use fortinet_core::store::{State, Store, VpnAction, VpnRequest, duration, now};
 use fortinet_core::vpn::{self, Event, Guard, Permission, Reach};
 use fortinet_core::{credentials, net};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 use url::Url;
 
@@ -17,7 +16,16 @@ pub fn client(config: &Config) -> Client {
     Client::new(Duration::from_secs(config.timing.timeout_seconds))
 }
 
-pub fn run(store: Store) -> Result<(), String> {
+/// What differs between a computer and a phone.
+pub trait Host {
+    fn notify(&self, title: &str, text: &str) -> Result<(), String>;
+    /// Opens the window, for problems only the user can fix.
+    fn open_window(&self);
+    /// Called when the status changes.
+    fn status(&self, _state: &State) {}
+}
+
+pub fn run(store: Store, host: &dyn Host) -> Result<(), String> {
     // The window tests this lock for an instant to see if a watcher runs, so try again.
     let mut tries = 0;
     let _lock = loop {
@@ -29,7 +37,12 @@ pub fn run(store: Store) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(100));
     };
     let config = store.config()?;
-    let mut w = Watcher { changed_at: store.config_changed_at(), network: String::new(), store, config, schedule: Schedule::default(), state: State::default(), guard: Guard::default(), place: None, failed_checks: 0, keepalive: None, told: None };
+    // A login from before this start may still be valid.
+    let old = store.state().filter(|s| s.expires_at.is_some_and(|e| e > now())).unwrap_or_default();
+    let state = State { profile: old.profile, logged_in_at: old.logged_in_at, expires_at: old.expires_at, ..State::default() };
+    let mut schedule = Schedule::default();
+    schedule.expires = state.expires_at;
+    let mut w = Watcher { host, changed_at: store.config_changed_at(), network: String::new(), store, config, schedule, state, guard: Guard::default(), place: None, failed_checks: 0, keepalive: None, told: None };
     w.store.take_stop_request(); // left over from an earlier run
     w.store.log("started");
     loop {
@@ -38,7 +51,7 @@ pub fn run(store: Store) -> Result<(), String> {
             return Ok(());
         }
         w.tick();
-        std::thread::sleep(TICK);
+        fortinet_core::wake::wait(if cfg!(target_os = "android") { w.nap() } else { TICK });
     }
 }
 
@@ -49,7 +62,8 @@ fn describe(adapters: &[net::Adapter]) -> String {
     all.join("\n")
 }
 
-struct Watcher {
+struct Watcher<'a> {
+    host: &'a dyn Host,
     store: Store,
     config: Config,
     changed_at: Option<std::time::SystemTime>,
@@ -66,7 +80,15 @@ struct Watcher {
     told: Option<String>,
 }
 
-impl Watcher {
+impl Watcher<'_> {
+    /// A phone reports changes itself, so sleep until there is something to do.
+    fn nap(&self) -> Duration {
+        let now = now();
+        let vpn = self.state.vpn.as_ref().and_then(|_| self.guard.next());
+        let next = [self.schedule.next(), vpn].into_iter().flatten().min().unwrap_or(u64::MAX);
+        Duration::from_secs(next.saturating_sub(now).clamp(1, 60))
+    }
+
     fn tick(&mut self) {
         let changed_at = self.store.config_changed_at();
         if changed_at != self.changed_at {
@@ -91,6 +113,7 @@ impl Watcher {
             self.failed_checks = 0;
             self.place = vpn::place(net::physical_adapter(None).as_ref());
             self.vpn_changed(vpn::connected(&adapters));
+            self.state.vpn_advice = vpn::advice(&adapters);
         }
         if let Some(r) = self.store.take_vpn_request() {
             self.vpn_request(&r);
@@ -98,6 +121,9 @@ impl Watcher {
         if self.store.take_login_request() {
             self.schedule.retry_now();
             self.told = None;
+        }
+        if fortinet_core::wake::take_check_early() {
+            self.schedule.look_early(now());
         }
         if self.store.paused() {
             if self.state.status != "paused" {
@@ -179,7 +205,7 @@ impl Watcher {
             Event::Ask => {
                 self.store.log(&format!("{name} appears to be blocking {}", p.name));
                 self.tell("Your VPN may block automatic login", &format!("{name} or a firewall appears to be blocking {}. Add the portal to the VPN's exceptions to keep automatic login working.", p.name));
-                open_window();
+                self.host.open_window();
             }
             Event::Works => {
                 self.store.log(&format!("{} can be reached with {name} connected", p.name));
@@ -219,6 +245,11 @@ impl Watcher {
     }
 
     fn step(&mut self) {
+        // Mobile data says nothing about the Wi-Fi's login page.
+        if cfg!(target_os = "android") && net::physical_adapter(None).is_none() {
+            self.schedule.online(now(), &self.config);
+            return self.show("no wifi", "");
+        }
         let client = client(&self.config);
         match check_online(&client, &self.config.check) {
             Online::Yes => {
@@ -333,7 +364,7 @@ impl Watcher {
                 self.store.log(&format!("{} rejected the login", p.name));
                 if self.schedule.stopped.is_some() {
                     self.tell("The portal rejected your login", "Trying has stopped, to lower the risk of locking your account. Save your new password to continue.");
-                    open_window();
+                    self.host.open_window();
                 }
             }
             Outcome::Unsupported(why) => {
@@ -355,7 +386,7 @@ impl Watcher {
                 self.show("certificate", &reason);
                 self.store.log(&format!("{}: certificate not trusted: {reason}", p.name));
                 self.tell("The portal's certificate isn't trusted", "Nothing was sent. Check the certificate before approving it.");
-                open_window();
+                self.host.open_window();
             }
             Outcome::Network(e) => {
                 if link.is_none() {
@@ -372,7 +403,7 @@ impl Watcher {
         self.show("needs password", why);
         self.store.log(&format!("{}: {why}", p.name));
         self.tell("Password needed", &format!("{}: {why}.", p.name));
-        open_window();
+        self.host.open_window();
         true
     }
 
@@ -395,11 +426,13 @@ impl Watcher {
     }
 
     fn save(&self) {
-        if self.store.state().as_ref() != Some(&self.state)
-            && let Err(e) = self.store.save_state(&self.state)
-        {
+        if self.store.state().as_ref() == Some(&self.state) {
+            return;
+        }
+        if let Err(e) = self.store.save_state(&self.state) {
             self.store.log(&format!("couldn't save the status: {e}"));
         }
+        self.host.status(&self.state);
     }
 
     fn tell(&mut self, title: &str, text: &str) {
@@ -408,18 +441,8 @@ impl Watcher {
             return;
         }
         self.told = Some(message);
-        if let Err(e) = notify_rust::Notification::new().appname("Fortinet Auto Login").summary(title).body(text).show() {
+        if let Err(e) = self.host.notify(title, text) {
             self.store.log(&format!("couldn't show a notification: {e}"));
         }
-    }
-}
-
-/// Opens the window next to this program, for problems only the user can fix.
-fn open_window() {
-    let Ok(here) = std::env::current_exe() else { return };
-    let window = here.with_file_name(format!("fortinet-ui{}", std::env::consts::EXE_SUFFIX));
-    if window.exists() {
-        // It outlives this program, so it must not hold on to its output.
-        let _ = Command::new(window).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     }
 }

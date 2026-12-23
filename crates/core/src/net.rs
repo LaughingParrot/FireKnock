@@ -4,12 +4,17 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "android")]
+pub mod phone;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Adapter {
     pub index: u32,
     pub name: String,
     /// The name people see, such as `Wi-Fi`.
     pub label: String,
+    /// All its names and its driver's description in lower case, to recognise VPNs.
+    pub about: String,
     /// A real network card, not a VPN or virtual adapter.
     pub physical: bool,
     pub vpn: bool,
@@ -18,9 +23,16 @@ pub struct Adapter {
     pub router: Option<String>,
     pub ipv4: Vec<Ipv4Addr>,
     pub dns: Vec<IpAddr>,
+    /// Android's name for the network this adapter leads to.
+    #[cfg(target_os = "android")]
+    pub handle: u64,
 }
 
+#[cfg(target_os = "android")]
+pub use phone::adapters;
+
 /// Adapters that are connected, leaving out loopback.
+#[cfg(not(target_os = "android"))]
 pub fn adapters() -> Vec<Adapter> {
     #[allow(unused_mut)]
     let mut all: Vec<Adapter> = netdev::get_interfaces()
@@ -28,6 +40,7 @@ pub fn adapters() -> Vec<Adapter> {
         .filter(|i| i.is_oper_up() && !i.is_loopback())
         .map(|i| Adapter {
             index: i.index,
+            about: names(&i),
             vpn: is_vpn(&i),
             router: i.gateway.as_ref().filter(|g| !g.ipv4.is_empty()).map(|g| if g.mac_addr.octets() == [0; 6] { g.ipv4[0].to_string() } else { g.mac_addr.to_string() }),
             physical: i.is_physical() && !i.is_tun(),
@@ -38,29 +51,35 @@ pub fn adapters() -> Vec<Adapter> {
             name: i.name,
         })
         .collect();
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, not(target_os = "android")))]
     if let Some((label, _)) = pretend_vpn() {
-        all.push(Adapter { index: 0, name: label.clone(), label, physical: false, vpn: true, gateway: false, router: None, ipv4: vec![], dns: vec![] });
+        all.push(Adapter { index: 0, name: label.clone(), about: label.to_lowercase(), label, physical: false, vpn: true, gateway: false, router: None, ipv4: vec![], dns: vec![] });
     }
     all
 }
 
 /// For tests, and only in debug builds: the file named by `FORTINET_TEST_VPN`
 /// holds a VPN's name, then `open` or `blocked`.
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, not(target_os = "android")))]
 pub(crate) fn pretend_vpn() -> Option<(String, bool)> {
     let text = std::fs::read_to_string(std::env::var_os("FORTINET_TEST_VPN")?).ok()?;
     let (name, state) = text.trim().split_once('\n')?;
     Some((name.trim().into(), state.trim() == "open"))
 }
 
+#[cfg(not(target_os = "android"))]
+fn names(i: &netdev::Interface) -> String {
+    [Some(&i.name), i.friendly_name.as_ref(), i.description.as_ref()].into_iter().flatten().map(|n| n.to_lowercase()).collect::<Vec<_>>().join(" ")
+}
+
 /// Recognises a connected VPN by its adapter's type and name.
+#[cfg(not(target_os = "android"))]
 fn is_vpn(i: &netdev::Interface) -> bool {
     use netdev::interface::types::InterfaceType as T;
     if !i.ipv4.iter().any(|n| !n.addr().is_link_local()) {
         return false; // macOS always has some idle tunnels
     }
-    let names = [Some(&i.name), i.friendly_name.as_ref(), i.description.as_ref()].into_iter().flatten().map(|n| n.to_ascii_lowercase()).collect::<Vec<_>>().join(" ");
+    let names = names(i);
     let has = |list: &[&str]| list.iter().any(|w| names.contains(w));
     // Used by virtual machines and containers.
     if has(&["hyper-v", "vethernet", "vmware", "virtualbox", "docker", "wsl", "virbr", "veth"]) || i.name.starts_with("br-") {
@@ -90,7 +109,12 @@ fn bind_to(socket: &Socket, adapter: &Adapter, v4: bool) -> io::Result<()> {
         let result = unsafe { setsockopt(socket.as_raw_socket() as _, level, option, (&raw const value).cast(), 4) };
         if result == SOCKET_ERROR { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(target_os = "android")]
+    {
+        let _ = v4;
+        phone::bind(socket, adapter.handle)
+    }
+    #[cfg(target_os = "linux")]
     {
         let _ = v4;
         socket.bind_device(Some(adapter.name.as_bytes()))
@@ -103,6 +127,10 @@ fn bind_to(socket: &Socket, adapter: &Adapter, v4: bool) -> io::Result<()> {
 }
 
 pub(crate) fn connect(addr: SocketAddr, adapter: Option<&Adapter>, timeout: Duration) -> io::Result<std::net::TcpStream> {
+    #[cfg(target_os = "android")]
+    let usual = phone::usual_adapter();
+    #[cfg(target_os = "android")]
+    let adapter = adapter.or(usual.as_ref());
     let socket = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
     if let Some(a) = adapter {
         bind_to(&socket, a, addr.is_ipv4())?;
@@ -116,6 +144,10 @@ pub(crate) fn connect(addr: SocketAddr, adapter: Option<&Adapter>, timeout: Dura
 pub fn resolve(host: &str, adapter: Option<&Adapter>, timeout: Duration) -> io::Result<Vec<IpAddr>> {
     if let Ok(ip) = host.trim_matches(['[', ']']).parse() {
         return Ok(vec![ip]);
+    }
+    #[cfg(target_os = "android")]
+    if let Some(a) = adapter.cloned().or_else(phone::usual_adapter) {
+        return phone::resolve(host, a.handle);
     }
     let Some(adapter) = adapter else {
         return Ok((host, 0).to_socket_addrs()?.map(|a| a.ip()).collect());

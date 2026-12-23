@@ -86,3 +86,17 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
     let l = launcher()?;
     if on { l.enable() } else { l.disable() }.map_err(|e| format!("Couldn't change starting at sign-in: {e}"))
 }
+
+/// The earlier Python version starts from a scheduled task. Two versions would
+/// both log in.
+pub fn old_version_starts() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let task = Command::new("schtasks").args(["/query", "/tn", "Fortinet Auto Login", "/xml"]).creation_flags(0x0800_0000).output();
+        // The task's own setting comes last; a trigger can have one too.
+        task.is_ok_and(|t| t.status.success() && String::from_utf8_lossy(&t.stdout).split("<Settings>").nth(1).is_some_and(|s| !s.contains("<Enabled>false</Enabled>")))
+    }
+    #[cfg(not(windows))]
+    false
+}
