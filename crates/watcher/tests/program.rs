@@ -85,7 +85,13 @@ impl App {
     fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let program = folder.path().join(format!("alone{}", std::env::consts::EXE_SUFFIX));
-        std::fs::copy(env!("CARGO_BIN_EXE_fortinet-watcher"), &program).unwrap();
+        // A program started by another test could still hold a file that this one
+        // writes, and then Linux refuses to start it. So cp writes it there.
+        if cfg!(unix) {
+            assert!(Command::new("cp").arg(env!("CARGO_BIN_EXE_fortinet-watcher")).arg(&program).status().unwrap().success());
+        } else {
+            std::fs::copy(env!("CARGO_BIN_EXE_fortinet-watcher"), &program).unwrap();
+        }
         std::fs::create_dir(folder.path().join("data")).unwrap();
         Self { folder, program, running: vec![] }
     }
