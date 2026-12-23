@@ -254,4 +254,21 @@ fn main() {
     phone("phone-welcome");
     ui.set_tab(Tab::Edit);
     save("phone-edit", 393, 1100, 1.0);
+
+    // The installer, last, because it takes over the only window.
+    let ui = InstallerWindow::new().unwrap();
+    ui.show().unwrap();
+    put_colors(&ui.global::<Theme>(), &c);
+    ui.set_version("0.1.0".into());
+    for (removing, name) in [(false, "install"), (true, "uninstall")] {
+        ui.set_removing(removing);
+        for (step, part) in [(InstallStep::Ask, "ask"), (InstallStep::Working, "working"), (InstallStep::Done, "done")]
+        {
+            ui.set_step(step);
+            save(&format!("{name}-{part}"), 440, 460, 1.0);
+        }
+    }
+    ui.set_problem("fireknock.exe: Access is denied. (os error 5)".into());
+    ui.set_step(InstallStep::Failed);
+    save("uninstall-failed", 440, 460, 1.0);
 }

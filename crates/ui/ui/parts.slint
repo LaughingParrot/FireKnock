@@ -20,6 +20,13 @@ export global Theme {
     out property <color> good: dark ? #4ccb86 : #16804a;
 }
 
+/// The app's sign: an F whose upright is a ball that falls and knocks.
+export component Logo inherits Rectangle {
+    height: self.width;
+    Image { width: 100%; height: 100%; source: @image-url("icons/mark-ball.svg"); colorize: Theme.accent; }
+    Image { width: 100%; height: 100%; source: @image-url("icons/mark.svg"); colorize: Theme.text; }
+}
+
 export component Title inherits Text {
     color: Theme.text;
     font-size: 28px;

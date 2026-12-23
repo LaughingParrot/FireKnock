@@ -57,9 +57,20 @@ jobs:
       - name: Check the seal on the macOS app
         if: runner.os == 'macOS'
         run: |
-          hdiutil attach -quiet -mountpoint /tmp/dmg target/packages/*.dmg
+          # The image shows the licence first, and waits for an answer.
+          yes | PAGER=cat hdiutil attach -nobrowse -mountpoint /tmp/dmg target/packages/*.dmg > /dev/null
           codesign --verify --deep --strict --verbose=2 /tmp/dmg/FireKnock.app
           hdiutil detach -quiet /tmp/dmg
+      - name: Check the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process (Get-Item target/packages/*-setup.exe) /S -Wait
+          $app = "$env:LOCALAPPDATA/FireKnock"
+          & "$app/fireknock-watcher.exe" status
+          Start-Process "$app/fireknock.exe" "--uninstall /S" -Wait
+          foreach ($i in 1..60) { if (-not (Test-Path $app)) { exit 0 }; Start-Sleep 1 }
+          throw "The app wasn't removed"
       # Installs, starts and removes the package, as a person would.
       - name: Check the deb package
         if: runner.os == 'Linux'
@@ -68,7 +79,7 @@ jobs:
           name=$(dpkg-deb -f target/packages/*.deb Package)
           fireknock-watcher status
           sudo apt-get remove -y "$name"
-          ! command -v fireknock fireknock-watcher
+          test ! -e /usr/bin/fireknock && test ! -e /usr/bin/fireknock-watcher
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fireknock-${{ runner.os }}

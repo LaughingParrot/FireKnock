@@ -167,11 +167,12 @@ fn command(args: &[&str]) -> Result<(), String> {
 }
 
 fn add(store: &Store, p: Profile) -> Result<(), String> {
-    let mut config = store.config()?;
     println!("Your password for {} will be sent only to {}.", p.name, p.portal);
     let name = p.name.clone();
-    config.profiles.push(p);
-    store.save_config(&config)?;
+    store.change(|c| {
+        c.profiles.push(p);
+        Ok(())
+    })?;
     println!("Added. Next: set-password \"{name}\"");
     Ok(())
 }
@@ -195,7 +196,7 @@ fn confirmed(question: &str) -> Result<bool, String> {
 }
 
 fn trust(store: &Store, name: &str) -> Result<(), String> {
-    let (mut config, p) = commands::find(store, name)?;
+    let (config, p) = commands::find(store, name)?;
     let url = p.portal_url()?.join(&p.login_path).map_err(|e| e.to_string())?;
     let fingerprint = match watch::client(&config).get(&url, &mut Cookies::default()) {
         Ok(_) => {
@@ -215,10 +216,12 @@ fn trust(store: &Store, name: &str) -> Result<(), String> {
     if !confirmed("Type yes to approve: ")? {
         return Err("not approved".into());
     }
-    if let Some(saved) = config.profiles.iter_mut().find(|o| o.name == p.name) {
-        saved.certificate = Some(fingerprint);
-    }
-    store.save_config(&config)?;
+    store.change(|c| {
+        if let Some(saved) = c.profiles.iter_mut().find(|o| o.name == p.name) {
+            saved.certificate = Some(fingerprint);
+        }
+        Ok(())
+    })?;
     println!("Approved.");
     Ok(())
 }

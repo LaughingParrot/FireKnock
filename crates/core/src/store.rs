@@ -5,14 +5,15 @@ use crate::vpn::Memory;
 use crate::wake::wake;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Everything the programs write next to the logs and crash files.
-const OWN_FILES: [&str; 15] = [
+const OWN_FILES: [&str; 16] = [
     "agreed",
+    "config.lock",
     "config.toml",
     "health.json",
     "login-now",
@@ -130,9 +131,23 @@ impl Store {
         }
     }
 
+    /// Replaces every setting. To change some of them, use [`Store::change`].
     pub fn save_config(&self, config: &Config) -> Result<(), String> {
         config.validate()?;
-        self.ask("config.toml", &config.to_text())
+        swap(&self.config_path(), &config.to_text(), true)?;
+        wake();
+        Ok(())
+    }
+
+    /// Reads the settings, lets `edit` change them, and saves them. No other program can
+    /// save in between, so no change is lost. If `edit` fails, nothing is saved.
+    pub fn change<T>(&self, edit: impl FnOnce(&mut Config) -> Result<T, String>) -> Result<T, String> {
+        let lock = File::create(self.dir.join("config.lock")).map_err(|e| e.to_string())?;
+        lock.lock().map_err(|e| e.to_string())?;
+        let mut config = self.config()?;
+        let result = edit(&mut config)?;
+        self.save_config(&config)?;
+        Ok(result)
     }
 
     pub fn config_changed_at(&self) -> Option<SystemTime> {
@@ -295,9 +310,18 @@ pub(crate) fn read(path: &Path) -> std::io::Result<String> {
 /// Swaps in a complete new file, so a reader never sees half of one. The window,
 /// the watcher and commands can save at once, so each uses its own temporary file.
 pub(crate) fn replace(path: &Path, text: &str) -> Result<(), String> {
+    swap(path, text, false)
+}
+
+/// `lasting` waits until the disk has the file, so it survives a power cut. That takes
+/// time, so it's only for what the user would miss.
+fn swap(path: &Path, text: &str, lasting: bool) -> Result<(), String> {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let part = path.with_extension(format!("{}-{}.part", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
-    let mut result = fs::write(&part, text);
+    let mut result = File::create(&part).and_then(|mut f| {
+        f.write_all(text.as_bytes())?;
+        if lasting { f.sync_all() } else { Ok(()) }
+    });
     if result.is_ok() {
         // Windows refuses for an instant while another program swaps the same file.
         for wait in [1, 5, 20, 50, 100, 0] {
@@ -409,6 +433,33 @@ mod tests {
         bad.profiles.push(Profile::new("", "https://fw", "u"));
         assert!(s.save_config(&bad).is_err());
         assert_eq!(s.config().unwrap(), Config::default());
+    }
+
+    /// The window and commands can change different settings at the same moment.
+    #[test]
+    fn no_change_is_lost() {
+        let (_f, s) = store();
+        std::thread::scope(|t| {
+            for w in 0..6 {
+                let s = &s;
+                t.spawn(move || {
+                    for i in 0..10 {
+                        let p = Profile::new(&format!("N{w}-{i}"), "https://fw", "u");
+                        s.change(|c| {
+                            c.profiles.push(p);
+                            Ok(())
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(s.config().unwrap().profiles.len(), 60);
+        let refused = s.change(|c| {
+            c.profiles.clear();
+            Err::<(), _>("no".into())
+        });
+        assert!(refused.is_err() && s.config().unwrap().profiles.len() == 60);
     }
 
     #[test]

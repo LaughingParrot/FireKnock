@@ -34,11 +34,13 @@ pub fn forget(store: &Store, portal: &str, username: &str) -> Result<(), String>
 
 /// Removes a network and its password.
 pub fn remove(store: &Store, name: &str) -> Result<(), String> {
-    let (mut config, p) = find(store, name)?;
-    config.profiles.retain(|o| o.name != p.name);
-    store.save_config(&config)?;
-    // Another network can have the same portal and username, and so the same password.
-    if config.profiles.iter().any(|o| o.credential_key() == p.credential_key()) {
+    let (_, p) = find(store, name)?;
+    let shared = store.change(|c| {
+        c.profiles.retain(|o| o.name != p.name);
+        // Another network can have the same portal and username, and so the same password.
+        Ok(c.profiles.iter().any(|o| o.credential_key() == p.credential_key()))
+    })?;
+    if shared {
         return Ok(());
     }
     // Some Linux systems have no password store. That mustn't keep the network.

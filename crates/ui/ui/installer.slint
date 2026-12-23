@@ -1,0 +1,86 @@
+import { Theme, Title, Note, Btn, Switch, List, Row, Banner, Busy, Logo } from "parts.slint";
+
+export enum InstallStep { ask, working, done, failed }
+
+/// Installs, updates or uninstalls the app on Windows.
+export component InstallerWindow inherits Window {
+    in property <bool> removing;
+    // An earlier version is installed.
+    in property <bool> updating;
+    in property <string> version;
+    in-out property <InstallStep> step;
+    in property <string> problem;
+    // The switch: a desktop shortcut, or deleting the user's data.
+    in-out property <bool> option;
+    callback go;
+    callback open-app;
+    callback dismiss;
+
+    title: removing ? "Uninstall FireKnock" : "FireKnock setup";
+    icon: @image-url("icon.svg");
+    background: Theme.bg;
+    default-font-size: 15px;
+    default-font-family: "Barlow";
+    width: 440px;
+    height: 460px;
+
+    VerticalLayout {
+        padding: 32px;
+        spacing: 16px;
+        HorizontalLayout { alignment: start; Logo { width: 64px; } }
+        Rectangle { height: 4px; }
+        Title {
+            text: step == InstallStep.failed ? (removing ? "Couldn't uninstall" : "Couldn't install")
+                : step == InstallStep.working ? (removing ? "Uninstalling" : updating ? "Updating" : "Installing")
+                : step == InstallStep.done ? (removing ? "FireKnock was uninstalled" : updating ? "FireKnock is up to date" : "FireKnock is installed")
+                : removing ? "Uninstall FireKnock?" : updating ? "Update FireKnock" : "Install FireKnock";
+        }
+        if step == InstallStep.ask: Note {
+            text: removing ? "The app is removed from your account, and stops logging you in."
+                : updating ? "Your networks, passwords and settings stay as they are."
+                : "Your Fortinet Wi-Fi login, on autopilot.";
+        }
+        if step == InstallStep.ask: List {
+            if removing: Row {
+                label: "Also delete my data";
+                note: "Passwords, networks, settings and logs. Leave this off to keep them for later.";
+                last: true;
+                Switch { label: "Also delete my data"; checked: option; toggled(on) => { option = on; } }
+            }
+            if !removing: Row {
+                label: "Add a desktop shortcut";
+                last: true;
+                Switch { label: "Add a desktop shortcut"; checked: option; toggled(on) => { option = on; } }
+            }
+        }
+        if step == InstallStep.working: VerticalLayout { padding-top: 14px; Busy { } }
+        if step == InstallStep.done: Note {
+            text: !removing ? "Find it in the Start menu."
+                : option && problem == "" ? "Your passwords, networks, settings and logs were deleted too."
+                : option ? "" : "Your networks and passwords were kept, in case you install it again.";
+        }
+        if problem != "": Banner { text: problem; }
+        Rectangle { vertical-stretch: 1; }
+        if step != InstallStep.working: HorizontalLayout {
+            spacing: 10px;
+            if step == InstallStep.ask || step == InstallStep.failed: Btn {
+                horizontal-stretch: 1;
+                primary: true;
+                text: step == InstallStep.failed ? "Try again" : removing ? "Uninstall" : updating ? "Update" : "Install";
+                clicked => { go(); }
+            }
+            if step == InstallStep.done && !removing: Btn { horizontal-stretch: 1; primary: true; text: "Open FireKnock"; clicked => { open-app(); } }
+            Btn {
+                horizontal-stretch: 1;
+                primary: step == InstallStep.done && removing;
+                text: step == InstallStep.ask ? "Cancel" : "Close";
+                clicked => { dismiss(); }
+            }
+        }
+        if !removing: Text {
+            text: "Version " + version + ". For your account only. Licensed under CC BY 4.0.";
+            color: Theme.soft;
+            font-size: 13px;
+        }
+    }
+}

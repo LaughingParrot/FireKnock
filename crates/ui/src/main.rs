@@ -2,8 +2,13 @@
 #![windows_subsystem = "windows"]
 
 fn main() -> std::process::ExitCode {
-    let result =
-        if std::env::args().any(|a| a == "--background") { fireknock::start_in_background() } else { fireknock::run() };
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        #[cfg(windows)]
+        Some("--install" | "--uninstall") => fireknock::installer::run(&args),
+        Some("--background") => fireknock::start_in_background(),
+        _ => fireknock::run(),
+    };
     match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {

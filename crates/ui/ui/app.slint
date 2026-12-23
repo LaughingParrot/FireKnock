@@ -1,9 +1,10 @@
 import { AboutSlint } from "std-widgets.slint";
-import { Theme, Title, Heading, Note, Btn, Switch, Choice, Field, Area, List, Row, Banner, Busy, Page, CopyRow, Buttons, Dot } from "parts.slint";
+import { Theme, Title, Heading, Note, Btn, Switch, Choice, Field, Area, List, Row, Banner, Busy, Page, CopyRow, Buttons, Dot, Logo } from "parts.slint";
 import "fonts/Barlow-Regular.ttf";
 import "fonts/Barlow-SemiBold.ttf";
 import "fonts/BarlowCondensed-SemiBold.ttf";
 export { Theme }
+export { InstallerWindow, InstallStep } from "installer.slint";
 
 export enum Tab { status, networks, activity, settings, help, edit, erase, report, setup, welcome }
 export enum Look { system, light, dark }
@@ -113,13 +114,6 @@ component Tab-button inherits Rectangle {
         vertical-alignment: center;
     }
     if dot: Dot { x: small ? parent.width / 2 + 12px : parent.width - 20px; y: small ? 8px : 14px; mark: Theme.warn; }
-}
-
-/// The app's sign: an F whose upright is a ball that falls and knocks.
-component Logo inherits Rectangle {
-    height: self.width;
-    Image { width: 100%; height: 100%; source: @image-url("icons/mark-ball.svg"); colorize: Theme.accent; }
-    Image { width: 100%; height: 100%; source: @image-url("icons/mark.svg"); colorize: Theme.text; }
 }
 
 /// The time left, or what is wrong.

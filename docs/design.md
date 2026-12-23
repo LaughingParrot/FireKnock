@@ -322,13 +322,22 @@ versions would run, and explain how to remove it. Don't remove it for them.
 
 ## Install, update and remove
 
-- The Windows installer works for one account, without administrator rights. It ends
-  both programs before it replaces or removes them. An update keeps everything.
+- On Windows, the app installs and uninstalls itself (`crates/ui/src/installer.rs`), so
+  those windows look like the rest of it. The downloaded file only unpacks the
+  programs and starts `fireknock --install`. It's for one account, without
+  administrator rights.
+- An install finishes completely or changes nothing. New files are written to the disk
+  first, the old ones are kept until the end, and any failure brings them back. If the
+  power goes out, the next setup repairs it. Only one setup can run at a time.
+- Setup ends both programs before it replaces or removes them. An update keeps
+  networks, passwords and settings.
+- `fireknock --uninstall` runs from a temporary copy, because a program can't delete
+  its own file. With `/S`, both work without a window.
 - `fireknock-watcher erase` stops the watcher, then deletes every saved password, the
   networks, settings, logs and crash files. It deletes only files the app made, since
   the folder can be changed. If a password can't be deleted, it says so.
-- **Settings > Delete everything** and the Windows uninstaller's **Delete the
-  application data** both run that command. macOS and Linux run nothing when an app is
+- **Settings > Delete everything** and the Windows uninstaller's **Also delete my
+  data** both run that command. macOS and Linux run nothing when an app is
   deleted, so there the button comes first.
 - Removing the app without that choice keeps the data, for a later install.
 - GitHub signs every download from the main branch or a version tag, in a separate job

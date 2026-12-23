@@ -114,7 +114,7 @@ Your networks and passwords are kept unless you delete them, so you can install 
 app again later.
 
 - **Windows:** open **Settings > Apps > Installed apps** and uninstall FireKnock. To
-  delete your passwords, networks and logs too, tick **Delete the application data**.
+  delete your passwords, networks and logs too, turn on **Also delete my data**.
 - **macOS and Linux:** open **Settings > Delete everything** in the app first. It
   deletes your passwords, networks and logs, and stops the app from starting at
   sign-in. Then move the app to the Bin, delete the AppImage, or run

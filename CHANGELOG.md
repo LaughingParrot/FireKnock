@@ -11,6 +11,8 @@ A complete rewrite in Rust, now called FireKnock.
 - Warns when a VPN blocks the login, and says what to change.
 - Has a window, a tray icon, a log, health checks and crash reports you can edit
   before sending.
+- Installs and uninstalls on Windows in its own window. An install that fails leaves
+  everything as it was.
 - Can delete everything it has kept, from its settings or while uninstalling on
   Windows.
 - Downloads are signed by GitHub, and the Android app with its own key.

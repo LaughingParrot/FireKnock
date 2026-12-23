@@ -1479,6 +1479,8 @@ dependencies = [
  "toml",
  "url",
  "webbrowser",
+ "windows",
+ "windows-registry",
  "winresource",
 ]
 
