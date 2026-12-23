@@ -1,13 +1,19 @@
-# <img src="crates/ui/icons/icon.png" width="40" align="top" alt=""> FireKnock
+# <img src="crates/ui/icons/icon.png" width="48" align="top" alt=""> FireKnock
 
 **Your Fortinet Wi-Fi login, on autopilot.**
 
 FireKnock logs you in to Fortinet captive portals automatically, with your own
 account and without a browser. It's built in Rust, for Windows, macOS, Linux and
-Android, and works with any standard Fortinet portal. BITS Pilani is a
-ready-made preset.
+Android, and made for any standard Fortinet portal. BITS Pilani is a ready-made
+preset.
 
-This is an independent project. It isn't made or endorsed by Fortinet, Inc.
+- **Logs you back in** when the portal logs you out, and shows the time left.
+- **Keeps your password safe:** it stays in your system's password store and goes
+  only to the portal you approved.
+- **Works with a VPN on** where the VPN allows it, and tells you what to change
+  where it doesn't.
+- **Stays small:** no browser, no analytics, and close to no processor use while
+  idle.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/status-dark.png">
@@ -18,7 +24,7 @@ This is an independent project. It isn't made or endorsed by Fortinet, Inc.
 > against a simulated portal, on Windows and in an Android emulator. On Ubuntu and
 > macOS, it builds and the background part's tests pass, but nobody has tried the
 > window or the tray icon there. It hasn't run on a real phone either. See the
-> [design](docs/superpowers/specs/2026-12-23-rust-fortinet-login-design.md).
+> [design](docs/design.md).
 
 ## See it work
 
@@ -163,17 +169,16 @@ names of your network adapters.
   own app folder.
 - Every build checks the app's libraries for known weaknesses.
 
-## Development
+## Contributing
 
-```
-cargo test
-cargo clippy --all-targets
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) to help, the [design](docs/design.md) for how
+the app works, the [changelog](CHANGELOG.md) for what's new, and
+[SECURITY.md](SECURITY.md) to report a weakness.
 
 ## Licence
 
 [CC BY 4.0](LICENSE). Third-party libraries keep their own licences. The Barlow
 typeface is under the [SIL Open Font License](crates/ui/ui/fonts/OFL.txt).
 
-This project isn't affiliated with or endorsed by Fortinet, Inc. Fortinet is a
-trademark of Fortinet, Inc.
+This is an independent project. It isn't made by, affiliated with or endorsed by
+Fortinet, Inc. Fortinet is a trademark of Fortinet, Inc.

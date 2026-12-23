@@ -79,12 +79,7 @@ pub fn parse_form(html: &str) -> Option<Form> {
     if !hidden.iter().any(|(k, _)| k == "magic") {
         return None;
     }
-    Some(Form {
-        action,
-        hidden,
-        user_field: user.unwrap_or_else(|| "username".into()),
-        password_field: password?,
-    })
+    Some(Form { action, hidden, user_field: user.unwrap_or_else(|| "username".into()), password_field: password? })
 }
 
 /// Lists opening tags with their attributes, skipping comments, scripts and styles.
@@ -152,9 +147,20 @@ fn attributes(mut s: &str) -> (Vec<(String, String)>, &str) {
 /// True if the page says the login failed.
 pub fn says_rejected(html: &str) -> bool {
     let text = html.to_ascii_lowercase();
-    ["authentication failed", "authentication failure", "invalid credential", "invalid username", "invalid password", "wrong username", "wrong password", "incorrect username", "incorrect password", "login failed"]
-        .iter()
-        .any(|p| text.contains(p))
+    [
+        "authentication failed",
+        "authentication failure",
+        "invalid credential",
+        "invalid username",
+        "invalid password",
+        "wrong username",
+        "wrong password",
+        "incorrect username",
+        "incorrect password",
+        "login failed",
+    ]
+    .iter()
+    .any(|p| text.contains(p))
 }
 
 /// True if the page hands the login over to another sign-in system.
@@ -190,8 +196,14 @@ mod tests {
     #[test]
     fn finds_links_in_every_place_fortinet_puts_them() {
         for (text, want) in [
-            (r#"<script>window.location="https://fw.example:8090/fgtauth?034ea021";</script>"#, "https://fw.example:8090/fgtauth?034ea021"),
-            (r#"<meta http-equiv="refresh" content="0;url=https://fw.example:1003/fgtauth?ab12">"#, "https://fw.example:1003/fgtauth?ab12"),
+            (
+                r#"<script>window.location="https://fw.example:8090/fgtauth?034ea021";</script>"#,
+                "https://fw.example:8090/fgtauth?034ea021",
+            ),
+            (
+                r#"<meta http-equiv="refresh" content="0;url=https://fw.example:1003/fgtauth?ab12">"#,
+                "https://fw.example:1003/fgtauth?ab12",
+            ),
             (r#"location.href='https:\/\/fw.example:8090\/fgtauth?ab12'"#, "https://fw.example:8090/fgtauth?ab12"),
             ("https://fw.example/fgtauth?a&amp;b", "https://fw.example/fgtauth?a&b"),
             (r#"<a href="/fgtauth?ab12">"#, "/fgtauth?ab12"),
@@ -216,7 +228,10 @@ mod tests {
           <input type='password' name='password'/><input type=submit name=go></form>"#;
         let form = parse_form(html).unwrap();
         assert_eq!(form.action, "/");
-        assert_eq!(form.hidden, [("4Tredir".into(), "http://x/?a=1&b=2".into()), ("magic".into(), "034ea02187c4c8d7".into())]);
+        assert_eq!(
+            form.hidden,
+            [("4Tredir".into(), "http://x/?a=1&b=2".into()), ("magic".into(), "034ea02187c4c8d7".into())]
+        );
         assert_eq!((form.user_field.as_str(), form.password_field.as_str()), ("username", "password"));
     }
 
@@ -238,7 +253,18 @@ mod tests {
 
     #[test]
     fn broken_html_never_panics_or_hangs() {
-        for html in ["<", "<input", "<input =", "<input name='", "<form <<< >", "<script>", "<!--", "<é", "<input name==\"é", "<a =é>"] {
+        for html in [
+            "<",
+            "<input",
+            "<input =",
+            "<input name='",
+            "<form <<< >",
+            "<script>",
+            "<!--",
+            "<é",
+            "<input name==\"é",
+            "<a =é>",
+        ] {
             assert_eq!(parse_form(html), None, "{html}");
         }
     }
@@ -253,17 +279,59 @@ mod tests {
     #[test]
     fn hostile_pages_are_read_quickly() {
         let big = |piece: &str| piece.repeat((1 << 20) / piece.len());
-        let pages = [big("<script></script>"), big("<script>"), big("xfgtauth?"), big("<form><input "), big("<a b='"), big("<!-- -->"), big("&amp;"), big("é<"), big("?")];
+        let pages = [
+            big("<script></script>"),
+            big("<script>"),
+            big("xfgtauth?"),
+            big("<form><input "),
+            big("<a b='"),
+            big("<!-- -->"),
+            big("&amp;"),
+            big("é<"),
+            big("?"),
+        ];
         for page in pages {
             let start = std::time::Instant::now();
-            let _ = (parse_form(&page), find_link(&page, "fgtauth"), says_rejected(&page), needs_other_sign_in(&page), redact(&page, &["é"]));
+            let _ = (
+                parse_form(&page),
+                find_link(&page, "fgtauth"),
+                says_rejected(&page),
+                needs_other_sign_in(&page),
+                redact(&page, &["é"]),
+            );
             assert!(start.elapsed().as_secs() < 5, "took {:?} for a page of {:?}", start.elapsed(), &page[..12]);
         }
     }
 
     #[test]
     fn random_pages_never_panic() {
-        let pieces = ["<", ">", "\"", "'", "=", "/", "?", "&amp;", "é", "😀", "\0", " ", "<form", "<input", "type=password", "name=", "magic", "hidden", "<script>", "</script", "<!--", "-->", "fgtauth?", "https:\\/\\/", "keepalive?"];
+        let pieces = [
+            "<",
+            ">",
+            "\"",
+            "'",
+            "=",
+            "/",
+            "?",
+            "&amp;",
+            "é",
+            "😀",
+            "\0",
+            " ",
+            "<form",
+            "<input",
+            "type=password",
+            "name=",
+            "magic",
+            "hidden",
+            "<script>",
+            "</script",
+            "<!--",
+            "-->",
+            "fgtauth?",
+            "https:\\/\\/",
+            "keepalive?",
+        ];
         let mut seed = 7u64;
         for _ in 0..20_000 {
             let mut page = String::new();
@@ -279,10 +347,15 @@ mod tests {
     fn reads_unusual_but_valid_forms() {
         // Fields without quotes, in another order, in capitals, with line breaks.
         let form = parse_form("<FORM\nACTION='/x?a=1&amp;b=2'><INPUT\tVALUE=p1 TYPE=PASSWORD NAME=pw><INPUT VALUE='' NAME=magic TYPE=HIDDEN></FORM>").unwrap();
-        assert_eq!((form.action.as_str(), form.password_field.as_str(), form.user_field.as_str()), ("/x?a=1&b=2", "pw", "username"));
+        assert_eq!(
+            (form.action.as_str(), form.password_field.as_str(), form.user_field.as_str()),
+            ("/x?a=1&b=2", "pw", "username")
+        );
         assert_eq!(form.hidden, [("magic".into(), String::new())]);
         // No form tag at all, and a field without a name.
-        let form = parse_form("<input type=hidden name=magic value=1><input type=password><input type=password name=p>").unwrap();
+        let form =
+            parse_form("<input type=hidden name=magic value=1><input type=password><input type=password name=p>")
+                .unwrap();
         assert_eq!((form.action.as_str(), form.password_field.as_str()), ("", "p"));
     }
 }

@@ -62,7 +62,10 @@ pub fn now() -> u64 {
 
 #[cfg(not(target_os = "android"))]
 fn default_dir() -> Result<PathBuf, String> {
-    Ok(directories::ProjectDirs::from("", "", "fortinet-auto-login").ok_or("can't find your settings folder")?.config_local_dir().to_path_buf())
+    Ok(directories::ProjectDirs::from("", "", "fortinet-auto-login")
+        .ok_or("can't find your settings folder")?
+        .config_local_dir()
+        .to_path_buf())
 }
 
 /// The app's private folder, which only Android can name.
@@ -198,7 +201,12 @@ impl Store {
 
     /// Held for as long as the watcher runs. `None` if another copy holds it.
     pub fn lock(&self) -> Result<Option<File>, String> {
-        let file = OpenOptions::new().create(true).truncate(false).write(true).open(self.dir.join("watcher.lock")).map_err(|e| e.to_string())?;
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.dir.join("watcher.lock"))
+            .map_err(|e| e.to_string())?;
         match file.try_lock() {
             Ok(()) => Ok(Some(file)),
             Err(TryLockError::WouldBlock) => Ok(None),
@@ -334,7 +342,10 @@ mod tests {
     #[test]
     fn readers_never_see_half_a_file() {
         let (_f, s) = store();
-        let config = |n: usize| Config { profiles: (0..n).map(|i| Profile::new(&format!("N{i}"), "https://fw", "u")).collect(), ..Config::default() };
+        let config = |n: usize| Config {
+            profiles: (0..n).map(|i| Profile::new(&format!("N{i}"), "https://fw", "u")).collect(),
+            ..Config::default()
+        };
         s.save_config(&config(1)).unwrap();
         let end = std::time::Instant::now() + Duration::from_secs(3);
         let failed = std::sync::Mutex::new(Vec::new());
@@ -369,7 +380,15 @@ mod tests {
 
     #[test]
     fn writes_durations() {
-        for (seconds, text) in [(0, "0 min"), (59, "0 min"), (60, "1 min"), (3599, "59 min"), (3600, "1 h"), (3660, "1 h 1 min"), (90_000, "25 h")] {
+        for (seconds, text) in [
+            (0, "0 min"),
+            (59, "0 min"),
+            (60, "1 min"),
+            (3599, "59 min"),
+            (3600, "1 h"),
+            (3660, "1 h 1 min"),
+            (90_000, "25 h"),
+        ] {
             assert_eq!(duration(seconds), text);
         }
         let _ = duration(u64::MAX);

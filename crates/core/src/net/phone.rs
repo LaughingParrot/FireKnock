@@ -33,7 +33,19 @@ pub fn set(networks: Networks) {
 
 pub fn adapters() -> Vec<Adapter> {
     let n = NOW.lock().unwrap().clone();
-    let base = Adapter { index: 0, name: String::new(), label: String::new(), about: String::new(), physical: false, vpn: false, gateway: false, router: None, ipv4: vec![], dns: vec![], handle: 0 };
+    let base = Adapter {
+        index: 0,
+        name: String::new(),
+        label: String::new(),
+        about: String::new(),
+        physical: false,
+        vpn: false,
+        gateway: false,
+        router: None,
+        ipv4: vec![],
+        dns: vec![],
+        handle: 0,
+    };
     let wifi = n.wifi.map(|handle| Adapter {
         // A new login page changes the name, so the watcher looks at once.
         name: format!("{handle}{}", if n.captive { " login page" } else { "" }),
@@ -58,12 +70,22 @@ pub fn usual_adapter() -> Option<Adapter> {
 #[link(name = "android")]
 unsafe extern "C" {
     fn android_setsocknetwork(network: u64, fd: c_int) -> c_int;
-    fn android_getaddrinfofornetwork(network: u64, node: *const c_char, service: *const c_char, hints: *const libc::addrinfo, res: *mut *mut libc::addrinfo) -> c_int;
+    fn android_getaddrinfofornetwork(
+        network: u64,
+        node: *const c_char,
+        service: *const c_char,
+        hints: *const libc::addrinfo,
+        res: *mut *mut libc::addrinfo,
+    ) -> c_int;
 }
 
 pub fn bind(socket: &Socket, handle: u64) -> io::Result<()> {
     // SAFETY: the socket is open for the whole call.
-    if unsafe { android_setsocknetwork(handle, socket.as_raw_fd()) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    if unsafe { android_setsocknetwork(handle, socket.as_raw_fd()) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 /// IPv4 addresses of a host, asked through one network.
@@ -78,7 +100,11 @@ pub fn resolve(host: &str, handle: u64) -> io::Result<Vec<IpAddr>> {
         if code != 0 {
             let error = io::Error::last_os_error();
             // A VPN that refuses must look refused, not like a missing host.
-            return Err(if error.kind() == io::ErrorKind::PermissionDenied { error } else { io::Error::new(io::ErrorKind::NotFound, "host name not found") });
+            return Err(if error.kind() == io::ErrorKind::PermissionDenied {
+                error
+            } else {
+                io::Error::new(io::ErrorKind::NotFound, "host name not found")
+            });
         }
         let mut found = Vec::new();
         let mut at = list;

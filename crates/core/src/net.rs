@@ -35,25 +35,48 @@ pub use phone::adapters;
 #[cfg(not(target_os = "android"))]
 pub fn adapters() -> Vec<Adapter> {
     #[allow(unused_mut)]
-    let mut all: Vec<Adapter> = netdev::get_interfaces()
-        .into_iter()
-        .filter(|i| connected(i) && !i.is_loopback())
-        .map(|i| Adapter {
-            index: i.index,
-            about: names(&i),
-            vpn: is_vpn(&i),
-            router: i.gateway.as_ref().filter(|g| !g.ipv4.is_empty()).map(|g| if g.mac_addr.octets() == [0; 6] { g.ipv4[0].to_string() } else { g.mac_addr.to_string() }),
-            physical: i.is_physical() && !i.is_tun(),
-            gateway: i.gateway.as_ref().is_some_and(|g| !g.ipv4.is_empty()),
-            ipv4: i.ipv4.iter().map(|n| n.addr()).collect(),
-            label: i.friendly_name.clone().unwrap_or_else(|| i.name.clone()),
-            dns: dns_servers(&i.dns_servers, announced_dns(&i.name), i.gateway.as_ref().map(|g| g.ipv4.as_slice()).unwrap_or_default()),
-            name: i.name,
-        })
-        .collect();
+    let mut all: Vec<Adapter> =
+        netdev::get_interfaces()
+            .into_iter()
+            .filter(|i| connected(i) && !i.is_loopback())
+            .map(|i| Adapter {
+                index: i.index,
+                about: names(&i),
+                vpn: is_vpn(&i),
+                router: i.gateway.as_ref().filter(|g| !g.ipv4.is_empty()).map(|g| {
+                    if g.mac_addr.octets() == [0; 6] { g.ipv4[0].to_string() } else { g.mac_addr.to_string() }
+                }),
+                physical: i.is_physical() && !i.is_tun(),
+                gateway: i.gateway.as_ref().is_some_and(|g| !g.ipv4.is_empty()),
+                ipv4: i.ipv4.iter().map(|n| n.addr()).collect(),
+                label: i.friendly_name.clone().unwrap_or_else(|| i.name.clone()),
+                dns: dns_servers(
+                    &i.dns_servers,
+                    announced_dns(&i.name),
+                    i.gateway.as_ref().map(|g| g.ipv4.as_slice()).unwrap_or_default(),
+                ),
+                name: i.name,
+            })
+            .collect();
+    // A test with a pretended VPN must not notice the computer's own.
+    #[cfg(all(debug_assertions, not(target_os = "android")))]
+    if std::env::var_os("FORTINET_TEST_VPN").is_some() {
+        all.retain(|a| !a.vpn);
+    }
     #[cfg(all(debug_assertions, not(target_os = "android")))]
     if let Some((label, _)) = pretend_vpn() {
-        all.push(Adapter { index: 0, name: label.clone(), about: label.to_lowercase(), label, physical: false, vpn: true, gateway: false, router: None, ipv4: vec![], dns: vec![] });
+        all.push(Adapter {
+            index: 0,
+            name: label.clone(),
+            about: label.to_lowercase(),
+            label,
+            physical: false,
+            vpn: true,
+            gateway: false,
+            router: None,
+            ipv4: vec![],
+            dns: vec![],
+        });
     }
     all
 }
@@ -62,7 +85,8 @@ pub fn adapters() -> Vec<Adapter> {
 /// says so instead of `up`.
 #[cfg(not(target_os = "android"))]
 fn connected(i: &netdev::Interface) -> bool {
-    i.is_oper_up() || cfg!(target_os = "linux") && i.is_up() && i.oper_state == netdev::interface::state::OperState::Unknown
+    i.is_oper_up()
+        || cfg!(target_os = "linux") && i.is_up() && i.oper_state == netdev::interface::state::OperState::Unknown
 }
 
 /// The servers to ask past a VPN. Some VPNs, such as Cloudflare WARP, set every
@@ -89,7 +113,17 @@ fn announced_dns(adapter: &str) -> Vec<IpAddr> {
     let mut text = [0u16; 512];
     let mut size = size_of_val(&text) as u32;
     // SAFETY: both names end with a zero, and `size` is the buffer's size in bytes.
-    let result = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), wide("DhcpNameServer").as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), text.as_mut_ptr().cast(), &mut size) };
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            wide("DhcpNameServer").as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            text.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
     if result != 0 {
         return vec![];
     }
@@ -113,7 +147,12 @@ pub(crate) fn pretend_vpn() -> Option<(String, bool)> {
 
 #[cfg(not(target_os = "android"))]
 fn names(i: &netdev::Interface) -> String {
-    [Some(&i.name), i.friendly_name.as_ref(), i.description.as_ref()].into_iter().flatten().map(|n| n.to_lowercase()).collect::<Vec<_>>().join(" ")
+    [Some(&i.name), i.friendly_name.as_ref(), i.description.as_ref()]
+        .into_iter()
+        .flatten()
+        .map(|n| n.to_lowercase())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Recognises a connected VPN by its adapter's type and name.
@@ -126,11 +165,29 @@ fn is_vpn(i: &netdev::Interface) -> bool {
     let names = names(i);
     let has = |list: &[&str]| list.iter().any(|w| names.contains(w));
     // Used by virtual machines and containers.
-    if has(&["hyper-v", "vethernet", "vmware", "virtualbox", "docker", "wsl", "virbr", "veth"]) || i.name.starts_with("br-") {
+    if has(&["hyper-v", "vethernet", "vmware", "virtualbox", "docker", "wsl", "virbr", "veth"])
+        || i.name.starts_with("br-")
+    {
         return false;
     }
     let tunnel = i.is_tun() || matches!(i.if_type, T::Tunnel | T::Ppp | T::ProprietaryVirtual);
-    tunnel || has(&["vpn", "warp", "wireguard", "wintun", "tap-windows", "nordlynx", "mullvad", "proton", "tailscale", "zerotier", "anyconnect", "fortinet", "globalprotect", "wg0"])
+    tunnel
+        || has(&[
+            "vpn",
+            "warp",
+            "wireguard",
+            "wintun",
+            "tap-windows",
+            "nordlynx",
+            "mullvad",
+            "proton",
+            "tailscale",
+            "zerotier",
+            "anyconnect",
+            "fortinet",
+            "globalprotect",
+            "wg0",
+        ])
 }
 
 /// The adapter that leads to the portal: the named one, or a physical one with a gateway.
@@ -146,9 +203,15 @@ fn bind_to(socket: &Socket, adapter: &Adapter, v4: bool) -> io::Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::io::AsRawSocket;
-        use windows_sys::Win32::Networking::WinSock::{IP_UNICAST_IF, IPPROTO_IP, IPPROTO_IPV6, IPV6_UNICAST_IF, SOCKET_ERROR, setsockopt};
+        use windows_sys::Win32::Networking::WinSock::{
+            IP_UNICAST_IF, IPPROTO_IP, IPPROTO_IPV6, IPV6_UNICAST_IF, SOCKET_ERROR, setsockopt,
+        };
         // IPv4 wants the index in network byte order, IPv6 in host order.
-        let (level, option, value) = if v4 { (IPPROTO_IP, IP_UNICAST_IF, adapter.index.to_be()) } else { (IPPROTO_IPV6, IPV6_UNICAST_IF, adapter.index) };
+        let (level, option, value) = if v4 {
+            (IPPROTO_IP, IP_UNICAST_IF, adapter.index.to_be())
+        } else {
+            (IPPROTO_IPV6, IPV6_UNICAST_IF, adapter.index)
+        };
         // SAFETY: the socket is open, and the pointer and length describe `value`.
         let result = unsafe { setsockopt(socket.as_raw_socket() as _, level, option, (&raw const value).cast(), 4) };
         if result == SOCKET_ERROR { Err(io::Error::last_os_error()) } else { Ok(()) }
@@ -170,7 +233,11 @@ fn bind_to(socket: &Socket, adapter: &Adapter, v4: bool) -> io::Result<()> {
     }
 }
 
-pub(crate) fn connect(addr: SocketAddr, adapter: Option<&Adapter>, timeout: Duration) -> io::Result<std::net::TcpStream> {
+pub(crate) fn connect(
+    addr: SocketAddr,
+    adapter: Option<&Adapter>,
+    timeout: Duration,
+) -> io::Result<std::net::TcpStream> {
     #[cfg(target_os = "android")]
     let usual = phone::usual_adapter();
     #[cfg(target_os = "android")]
@@ -292,7 +359,10 @@ mod tests {
         let ip = |t: &str| t.parse::<IpAddr>().unwrap();
         let router = [Ipv4Addr::new(192, 168, 29, 1)];
         // As Cloudflare WARP sets it.
-        assert_eq!(dns_servers(&[ip("127.0.2.2"), ip("::1")], vec![ip("172.24.2.71")], &router), [ip("172.24.2.71"), ip("192.168.29.1")]);
+        assert_eq!(
+            dns_servers(&[ip("127.0.2.2"), ip("::1")], vec![ip("172.24.2.71")], &router),
+            [ip("172.24.2.71"), ip("192.168.29.1")]
+        );
         assert_eq!(dns_servers(&[ip("192.168.29.1")], vec![ip("192.168.29.1")], &router), [ip("192.168.29.1")]);
         assert!(dns_servers(&[ip("0.0.0.0")], vec![], &[]).is_empty());
     }

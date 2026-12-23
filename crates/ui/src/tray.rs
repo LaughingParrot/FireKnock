@@ -20,7 +20,12 @@ struct App {
 
 /// Runs until the user quits, or closes the window while nothing else runs.
 pub fn run(store: &Store, with_window: bool) -> Result<(), String> {
-    let app = Rc::new(App { store: store.clone(), window: RefCell::default(), tray: RefCell::default(), no_tray: Cell::new(false) });
+    let app = Rc::new(App {
+        store: store.clone(),
+        window: RefCell::default(),
+        tray: RefCell::default(),
+        no_tray: Cell::new(false),
+    });
     crash::rest(true);
     app.show_tray();
     if with_window || app.tray.borrow().is_none() {
@@ -70,7 +75,14 @@ impl App {
         let tray = self.tray.borrow();
         let Some(t) = tray.as_ref() else { return };
         let (running, paused) = (self.store.watcher_running(), self.store.paused());
-        let v = forms::status(&self.store.config().unwrap_or_default(), self.store.state().as_ref(), &self.store.memory(), running, paused, now());
+        let v = forms::status(
+            &self.store.config().unwrap_or_default(),
+            self.store.state().as_ref(),
+            &self.store.memory(),
+            running,
+            paused,
+            now(),
+        );
         t.set_running(running);
         t.set_paused(paused);
         t.set_status(summary(&v).into());
@@ -160,11 +172,28 @@ mod tests {
 
     #[test]
     fn the_icon_says_what_the_window_would() {
-        let online = StatusView { line: "Online".into(), big: "3 h 20 min".into(), caption: "until the next login is expected".into(), left: 0.8, ..Default::default() };
+        let online = StatusView {
+            line: "Online".into(),
+            big: "3 h 20 min".into(),
+            caption: "until the next login is expected".into(),
+            left: 0.8,
+            ..Default::default()
+        };
         assert_eq!(summary(&online), "Online, 3 h 20 min until the next login is expected");
-        let unknown = StatusView { line: "Online".into(), big: "Online".into(), caption: "The next login time isn't known yet.".into(), left: -1.0, ..Default::default() };
+        let unknown = StatusView {
+            line: "Online".into(),
+            big: "Online".into(),
+            caption: "The next login time isn't known yet.".into(),
+            left: -1.0,
+            ..Default::default()
+        };
         assert_eq!(summary(&unknown), "Online");
-        let wrong = StatusView { line: "Needs your attention".into(), problem: "Enter your password".into(), left: -1.0, ..Default::default() };
+        let wrong = StatusView {
+            line: "Needs your attention".into(),
+            problem: "Enter your password".into(),
+            left: -1.0,
+            ..Default::default()
+        };
         assert_eq!(summary(&wrong), "Enter your password");
     }
 }

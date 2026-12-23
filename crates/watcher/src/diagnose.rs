@@ -9,9 +9,21 @@ use std::time::Instant;
 use url::Url;
 
 pub fn report(config: &Config) -> String {
-    let mut out = format!("FireKnock {} diagnose\nSystem: {} {}\n\nAdapters\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    let mut out = format!(
+        "FireKnock {} diagnose\nSystem: {} {}\n\nAdapters\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     for a in net::adapters() {
-        let _ = writeln!(out, "  {}: physical {}, gateway {}, IPv4 DNS servers {}", a.label, a.physical, a.gateway, a.dns.iter().filter(|d| d.is_ipv4()).count());
+        let _ = writeln!(
+            out,
+            "  {}: physical {}, gateway {}, IPv4 DNS servers {}",
+            a.label,
+            a.physical,
+            a.gateway,
+            a.dns.iter().filter(|d| d.is_ipv4()).count()
+        );
     }
     let mut names: Vec<_> = config.profiles.iter().map(|p| p.adapter.as_deref()).collect();
     names.push(None);
@@ -27,7 +39,12 @@ pub fn report(config: &Config) -> String {
         fetch(&mut out, &client, "Check website", &config.check.url);
         for p in &config.profiles {
             let client = Client { certificate: p.certificate.clone(), ..client.clone() };
-            fetch(&mut out, &client, &format!("{} login page", p.name), &format!("{}{}", p.portal.trim_end_matches('/'), p.login_path));
+            fetch(
+                &mut out,
+                &client,
+                &format!("{} login page", p.name),
+                &format!("{}{}", p.portal.trim_end_matches('/'), p.login_path),
+            );
         }
     }
     let secrets: Vec<_> = config.profiles.iter().map(|p| p.username.as_str()).collect();
@@ -53,13 +70,21 @@ fn fetch(out: &mut String, client: &Client, name: &str, address: &str) {
                 return;
             }
         };
-        let _ = writeln!(out, "    status {} from {} in {} ms, {} bytes", r.status, r.address, start.elapsed().as_millis(), r.body.len());
+        let _ = writeln!(
+            out,
+            "    status {} from {} in {} ms, {} bytes",
+            r.status,
+            r.address,
+            start.elapsed().as_millis(),
+            r.body.len()
+        );
         if let Some((version, fingerprint)) = &r.tls {
             let _ = writeln!(out, "    {version}, certificate {fingerprint}");
         }
         describe(out, &r);
         // Follow the portal's own link once, to describe its login form.
-        let found = r.header("location").and_then(|l| find_link(l, "fgtauth")).or_else(|| find_link(&r.body, "fgtauth"));
+        let found =
+            r.header("location").and_then(|l| find_link(l, "fgtauth")).or_else(|| find_link(&r.body, "fgtauth"));
         match found.and_then(|l| url.join(&l).ok()) {
             Some(next) if next != url && parse_form(&r.body).is_none() => {
                 let _ = writeln!(out, "    leads to {next}");
@@ -76,9 +101,17 @@ fn describe(out: &mut String, r: &Response) {
     }
     if let Some(f) = parse_form(&r.body) {
         let hidden: Vec<_> = f.hidden.iter().map(|(k, _)| k.as_str()).collect();
-        let _ = writeln!(out, "    Fortinet login form: sends to \"{}\", hidden fields {hidden:?}, username field \"{}\", password field \"{}\"", f.action, f.user_field, f.password_field);
+        let _ = writeln!(
+            out,
+            "    Fortinet login form: sends to \"{}\", hidden fields {hidden:?}, username field \"{}\", password field \"{}\"",
+            f.action, f.user_field, f.password_field
+        );
     } else if !r.body.is_empty() {
-        *out += if needs_other_sign_in(&r.body) { "    uses another sign-in system\n" } else { "    no Fortinet login form\n" };
+        *out += if needs_other_sign_in(&r.body) {
+            "    uses another sign-in system\n"
+        } else {
+            "    no Fortinet login form\n"
+        };
     }
     for page in ["keepalive", "logout"] {
         if find_link(&r.body, page).is_some() {

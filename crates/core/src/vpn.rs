@@ -25,7 +25,8 @@ pub fn connected(adapters: &[Adapter]) -> Option<String> {
     let label = vpn.label.trim();
     // `tun0`, `utun4`, `ppp0` and `Local Area Connection` are used by many VPNs.
     let shared = label.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ' || c == '*').to_ascii_lowercase();
-    let generic = matches!(shared.as_str(), "" | "tun" | "tap" | "utun" | "ppp" | "ipsec" | "ethernet" | "local area connection");
+    let generic =
+        matches!(shared.as_str(), "" | "tun" | "tap" | "utun" | "ppp" | "ipsec" | "ethernet" | "local area connection");
     Some(if generic { UNKNOWN.into() } else { label.to_string() })
 }
 
@@ -57,7 +58,8 @@ pub fn remember(store: &Store, p: &Profile) {
     let adapter = net::physical_adapter(p.adapter.as_deref());
     let Ok(url) = p.portal_url() else { return };
     let host = url.host_str().unwrap_or_default();
-    let address = [adapter.as_ref(), None].into_iter().find_map(|a| net::resolve(host, a, PROBE_TIMEOUT).ok()?.first().copied());
+    let address =
+        [adapter.as_ref(), None].into_iter().find_map(|a| net::resolve(host, a, PROBE_TIMEOUT).ok()?.first().copied());
     let mut memory = store.memory();
     let before = memory.clone();
     memory.worked(&p.portal, address, place(adapter.as_ref()));
@@ -188,7 +190,15 @@ impl Guard {
     }
 
     /// Records one check of the portal.
-    pub fn observe(&mut self, memory: &mut Memory, vpn: &str, portal: &str, reach: Reach, every: u64, now: u64) -> Option<Event> {
+    pub fn observe(
+        &mut self,
+        memory: &mut Memory,
+        vpn: &str,
+        portal: &str,
+        reach: Reach,
+        every: u64,
+        now: u64,
+    ) -> Option<Event> {
         let before = memory.permission(vpn, portal);
         let asked = matches!(before, Some(Permission::Waiting | Permission::Unsupported));
         let strikes = self.strikes.entry(portal.into()).or_default();
@@ -224,7 +234,8 @@ impl Guard {
 
 /// The user declined, or the session ended while still blocked.
 pub fn stop(memory: &mut Memory, vpn: &str, portal: &str) -> Option<Event> {
-    let k = memory.vpns.iter_mut().find(|k| k.vpn == vpn && k.portal == portal && k.permission == Permission::Waiting)?;
+    let k =
+        memory.vpns.iter_mut().find(|k| k.vpn == vpn && k.portal == portal && k.permission == Permission::Waiting)?;
     k.permission = Permission::Unsupported;
     Some(Event::Stopped)
 }
@@ -309,7 +320,14 @@ pub fn find_portal(client: &Client, check: &Check) -> Online {
 }
 
 /// Logs in while a VPN is connected, going past it.
-pub fn log_in_past(client: &Client, config: &Config, p: &Profile, password: &str, link: Option<&Url>, saved: Option<IpAddr>) -> Outcome {
+pub fn log_in_past(
+    client: &Client,
+    config: &Config,
+    p: &Profile,
+    password: &str,
+    link: Option<&Url>,
+    saved: Option<IpAddr>,
+) -> Outcome {
     let route = match probe(p, saved) {
         Ok(r) => r,
         // The firewall's link came through the normal route, so that works.
@@ -337,14 +355,27 @@ mod tests {
     const EVERY: u64 = 300;
 
     fn adapter(label: &str, vpn: bool) -> Adapter {
-        Adapter { index: 1, name: "x".into(), label: label.into(), about: label.to_lowercase(), physical: !vpn, vpn, gateway: false, router: None, ipv4: vec![], dns: vec![] }
+        Adapter {
+            index: 1,
+            name: "x".into(),
+            label: label.into(),
+            about: label.to_lowercase(),
+            physical: !vpn,
+            vpn,
+            gateway: false,
+            router: None,
+            ipv4: vec![],
+            dns: vec![],
+        }
     }
 
     /// Runs checks as they fall due until `until`, and returns what happened when.
     fn run(g: &mut Guard, m: &mut Memory, vpn: &str, reach: Reach, from: u64, until: u64) -> Vec<(u64, Event)> {
         let mut events = Vec::new();
         for t in from..until {
-            if g.due(P, t) && let Some(e) = g.observe(m, vpn, P, reach, EVERY, t) {
+            if g.due(P, t)
+                && let Some(e) = g.observe(m, vpn, P, reach, EVERY, t)
+            {
                 events.push((t - from, e));
             }
         }
@@ -442,14 +473,22 @@ mod tests {
         // WireGuard names the adapter after the user's tunnel, so only the driver tells.
         let named = Adapter { about: "office wireguard tunnel".into(), ..adapter("office", true) };
         assert!(advice(&[named]).unwrap().contains("Block untunneled traffic"));
-        assert!(advice(&[adapter("Wi-Fi", false), adapter("ProtonVPN", true)]).unwrap().contains("Allow LAN connections"));
+        assert!(
+            advice(&[adapter("Wi-Fi", false), adapter("ProtonVPN", true)]).unwrap().contains("Allow LAN connections")
+        );
         assert_eq!(advice(&[adapter("Some VPN", true)]), None);
         assert_eq!(advice(&[adapter("mullvad", false)]), None, "not a VPN adapter");
     }
 
     #[test]
     fn names_vpns() {
-        for (label, want) in [("CloudflareWARP", "CloudflareWARP"), ("tun0", UNKNOWN), ("utun4", UNKNOWN), ("Ethernet 3", UNKNOWN), ("wg0-mullvad", "wg0-mullvad")] {
+        for (label, want) in [
+            ("CloudflareWARP", "CloudflareWARP"),
+            ("tun0", UNKNOWN),
+            ("utun4", UNKNOWN),
+            ("Ethernet 3", UNKNOWN),
+            ("wg0-mullvad", "wg0-mullvad"),
+        ] {
             assert_eq!(connected(&[adapter("Wi-Fi", false), adapter(label, true)]).as_deref(), Some(want));
         }
         assert_eq!(connected(&[adapter("Wi-Fi", false)]), None);

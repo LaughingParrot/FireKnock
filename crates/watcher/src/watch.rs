@@ -1,9 +1,9 @@
 //! The loop that keeps the user logged in.
 use fortinet_core::config::{Config, Profile, YEAR_MINUTES};
-use fortinet_core::http::{Client, Cookies, NetError};
-use fortinet_core::login::{Online, Outcome, check_online, log_in};
 use fortinet_core::health::{Board, Health};
+use fortinet_core::http::{Client, Cookies, NetError};
 use fortinet_core::log::{self, Part};
+use fortinet_core::login::{Online, Outcome, check_online, log_in};
 use fortinet_core::schedule::Schedule;
 use fortinet_core::store::{State, Store, VpnAction, VpnRequest, duration, now};
 use fortinet_core::vpn::{self, Event, Guard, Permission, Reach};
@@ -46,12 +46,31 @@ pub fn run(store: Store, host: &dyn Host) -> Result<(), String> {
     log::set_detailed(config.detailed_log);
     crash::watch_for_freezes(PROGRAM, Duration::from_secs(300));
     // A login from before this start may still be valid.
-    let old = store.state().filter(|s| s.expires_at.is_some_and(|e| (now()..now() + YEAR_MINUTES * 60 + 1).contains(&e))).unwrap_or_default();
-    let state = State { profile: old.profile, logged_in_at: old.logged_in_at, expires_at: old.expires_at, ..State::default() };
+    let old = store
+        .state()
+        .filter(|s| s.expires_at.is_some_and(|e| (now()..now() + YEAR_MINUTES * 60 + 1).contains(&e)))
+        .unwrap_or_default();
+    let state =
+        State { profile: old.profile, logged_in_at: old.logged_in_at, expires_at: old.expires_at, ..State::default() };
     let mut schedule = Schedule::default();
     schedule.expires = state.expires_at;
     let board = Board::new(&store.dir);
-    let mut w = Watcher { host, changed_at: store.config_changed_at(), network: String::new(), store, config, schedule, state, guard: Guard::default(), place: None, failed_checks: 0, keepalive: None, told: None, board, reports_at: [None; 2] };
+    let mut w = Watcher {
+        host,
+        changed_at: store.config_changed_at(),
+        network: String::new(),
+        store,
+        config,
+        schedule,
+        state,
+        guard: Guard::default(),
+        place: None,
+        failed_checks: 0,
+        keepalive: None,
+        told: None,
+        board,
+        reports_at: [None; 2],
+    };
     w.store.take_stop_request(); // left over from an earlier run
     w.settings_are_fine();
     loop {
@@ -105,7 +124,11 @@ impl Watcher<'_> {
 
     fn settings_are_fine(&mut self) {
         let count = self.config.profiles.iter().filter(|p| p.enabled).count();
-        self.board.set(Part::Settings, Health::Good, &format!("{count} of {} networks turned on", self.config.profiles.len()));
+        self.board.set(
+            Part::Settings,
+            Health::Good,
+            &format!("{count} of {} networks turned on", self.config.profiles.len()),
+        );
         if !self.config.notifications {
             self.board.set(Part::Notifications, Health::Idle, "Turned off in the settings");
         }
@@ -120,7 +143,10 @@ impl Watcher<'_> {
         self.reports_at = changed;
         // A problem had its own notification when it happened.
         if let Some(c) = report::untold(&self.store.dir).filter(|c| c.kind != "problem" || c.program == "window") {
-            self.notify(&report::headline(&c), "Open the app to read the report and choose whether to send it. Nothing is sent by itself.");
+            self.notify(
+                &report::headline(&c),
+                "Open the app to read the report and choose whether to send it. Nothing is sent by itself.",
+            );
         }
     }
 
@@ -142,7 +168,10 @@ impl Watcher<'_> {
                 }
                 Err(e) => {
                     self.board.set(Part::Settings, Health::Failed, &format!("kept the previous settings: {e}"));
-                    self.tell("Settings not changed", "The settings file has a mistake. The previous settings are still in use.");
+                    self.tell(
+                        "Settings not changed",
+                        "The settings file has a mistake. The previous settings are still in use.",
+                    );
                 }
             }
         }
@@ -217,7 +246,8 @@ impl Watcher<'_> {
             let mut memory = self.store.memory();
             let before = memory.clone();
             let been_here = memory.been_here(&p.portal, self.place.as_ref());
-            let asked = matches!(memory.permission(name, &p.portal), Some(Permission::Waiting | Permission::Unsupported));
+            let asked =
+                matches!(memory.permission(name, &p.portal), Some(Permission::Waiting | Permission::Unsupported));
             // At home, a portal that isn't there needs no checks.
             let reach = if !been_here && !asked && self.state.status == "online" {
                 Reach::Unknown
@@ -230,7 +260,14 @@ impl Watcher<'_> {
                     }
                 }
             };
-            let event = self.guard.observe(&mut memory, name, &p.portal, reach, self.config.timing.vpn_check_minutes * 60, now());
+            let event = self.guard.observe(
+                &mut memory,
+                name,
+                &p.portal,
+                reach,
+                self.config.timing.vpn_check_minutes * 60,
+                now(),
+            );
             if memory != before {
                 self.remember(&memory);
             }
@@ -258,12 +295,22 @@ impl Watcher<'_> {
             }
             Event::Works => {
                 self.board.set(Part::Vpn, Health::Good, &format!("{} can be reached with {name} connected", p.name));
-                self.tell("Automatic login works with this VPN", &format!("{} can be reached while {name} is connected.", p.name));
+                self.tell(
+                    "Automatic login works with this VPN",
+                    &format!("{} can be reached while {name} is connected.", p.name),
+                );
                 self.schedule.network_changed();
             }
             Event::Stopped => {
-                self.board.set(Part::Vpn, Health::Attention, &format!("logins to {} stop while {name} is connected", p.name));
-                self.tell("Automatic login won't work with this VPN", &format!("Automatic login to {} won't work while {name} is connected.", p.name));
+                self.board.set(
+                    Part::Vpn,
+                    Health::Attention,
+                    &format!("logins to {} stop while {name} is connected", p.name),
+                );
+                self.tell(
+                    "Automatic login won't work with this VPN",
+                    &format!("Automatic login to {} won't work while {name} is connected.", p.name),
+                );
             }
         }
     }
@@ -335,7 +382,10 @@ impl Watcher<'_> {
                         self.schedule.online(now(), &self.config);
                         self.show("unknown portal", &portal);
                         self.board.set(Part::Portal, Health::Attention, &format!("{portal} isn't in your networks"));
-                        self.tell("New login page found", &format!("{portal} isn't in your networks, so nothing was sent."));
+                        self.tell(
+                            "New login page found",
+                            &format!("{portal} isn't in your networks, so nothing was sent."),
+                        );
                     }
                 }
             }
@@ -372,7 +422,9 @@ impl Watcher<'_> {
         for p in self.config.profiles.clone().iter().filter(|p| p.enabled) {
             if let Some(name) = &vpn {
                 let mut memory = self.store.memory();
-                if let Some(known) = memory.known(name, &p.portal).cloned().filter(|k| k.permission != Permission::Allowed) {
+                if let Some(known) =
+                    memory.known(name, &p.portal).cloned().filter(|k| k.permission != Permission::Allowed)
+                {
                     blocked = true;
                     self.state.profile = Some(p.name.clone());
                     // The session is over, so waiting any longer means no internet.
@@ -423,14 +475,22 @@ impl Watcher<'_> {
         let time = now();
         let name = &p.name;
         match &outcome {
-            Outcome::LoggedIn(_) | Outcome::Rejected => self.board.set(Part::Portal, Health::Good, &format!("{name} answers")),
-            Outcome::Unsupported(e) | Outcome::Unexpected(e) | Outcome::NoForm(e) => self.board.set(Part::Portal, Health::Failed, &format!("{name}: {e}")),
-            Outcome::Network(e @ NetError::Certificate { .. }) => self.board.set(Part::Portal, Health::Attention, &format!("{name}: {e}")),
+            Outcome::LoggedIn(_) | Outcome::Rejected => {
+                self.board.set(Part::Portal, Health::Good, &format!("{name} answers"))
+            }
+            Outcome::Unsupported(e) | Outcome::Unexpected(e) | Outcome::NoForm(e) => {
+                self.board.set(Part::Portal, Health::Failed, &format!("{name}: {e}"))
+            }
+            Outcome::Network(e @ NetError::Certificate { .. }) => {
+                self.board.set(Part::Portal, Health::Attention, &format!("{name}: {e}"))
+            }
             Outcome::Network(e) => self.board.set(Part::Portal, Health::Failed, &format!("{name}: {e}")),
         }
         match &outcome {
             Outcome::LoggedIn(_) => self.board.set(Part::Login, Health::Good, "The last login worked"),
-            Outcome::Rejected => self.board.set(Part::Login, Health::Attention, "The portal rejected the username or password"),
+            Outcome::Rejected => {
+                self.board.set(Part::Login, Health::Attention, "The portal rejected the username or password")
+            }
             _ => self.board.set(Part::Login, Health::Failed, "The last login didn't finish"),
         }
         match outcome {
@@ -439,11 +499,16 @@ impl Watcher<'_> {
                 vpn::remember(&self.store, p);
                 self.schedule.logged_in(time, p.session_minutes, &self.config);
                 self.state.logged_in_at = Some(time);
-                self.keepalive = keepalive.filter(|_| p.keepalive_minutes > 0).map(|k| (p.name.clone(), k, time + p.keepalive_minutes * 60));
+                self.keepalive = keepalive
+                    .filter(|_| p.keepalive_minutes > 0)
+                    .map(|k| (p.name.clone(), k, time + p.keepalive_minutes * 60));
                 self.show("online", "");
                 self.store.info(Part::Login, &format!("logged in to {}", p.name));
                 self.told = None;
-                self.tell("Logged in", &format!("{}. Next login in about {}.", p.name, duration(p.session_minutes * 60)));
+                self.tell(
+                    "Logged in",
+                    &format!("{}. Next login in about {}.", p.name, duration(p.session_minutes * 60)),
+                );
             }
             Outcome::Rejected => {
                 self.schedule.rejected(time, &self.config);
@@ -469,7 +534,10 @@ impl Watcher<'_> {
             Outcome::Network(NetError::Certificate { reason, .. }) => {
                 self.schedule.unsupported();
                 self.show("certificate", &reason);
-                self.tell("The portal's certificate isn't trusted", "Nothing was sent. Check the certificate before approving it.");
+                self.tell(
+                    "The portal's certificate isn't trusted",
+                    "Nothing was sent. Check the certificate before approving it.",
+                );
                 self.host.open_window();
             }
             Outcome::Network(e) => {

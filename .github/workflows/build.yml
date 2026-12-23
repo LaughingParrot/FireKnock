@@ -9,15 +9,21 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces the build of an older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  # Fails if a library the app uses has a known weakness.
-  security:
+  # Fails if the code isn't formatted, or a library the app uses has a known weakness.
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - run: rustup update stable
+      - run: cargo fmt --all --check
       - run: cargo install cargo-audit --locked
       - run: cargo audit
 

@@ -52,7 +52,9 @@ impl Board {
         };
         log::write(&self.folder, level, part, &detail);
         self.checks.insert(part, Check { health, detail, since: now() });
-        let saved = serde_json::to_string_pretty(&self.checks).map_err(|e| e.to_string()).and_then(|t| replace(&self.folder.join(FILE), &t));
+        let saved = serde_json::to_string_pretty(&self.checks)
+            .map_err(|e| e.to_string())
+            .and_then(|t| replace(&self.folder.join(FILE), &t));
         if let Err(e) = saved {
             log::write(&self.folder, Level::Error, Part::Storage, &format!("couldn't save the health: {e}"));
         }

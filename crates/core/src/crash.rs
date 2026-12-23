@@ -53,7 +53,14 @@ impl Crash {
     fn to_text(&self) -> String {
         let line = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut out = header(&self.program, &self.version, &self.system);
-        for (name, value) in [("Kind", &self.kind), ("Time", &log::stamp(self.time)), ("Thread", &self.thread), ("Doing", &self.doing), ("Message", &self.message), ("Place", &self.place)] {
+        for (name, value) in [
+            ("Kind", &self.kind),
+            ("Time", &log::stamp(self.time)),
+            ("Thread", &self.thread),
+            ("Doing", &self.doing),
+            ("Message", &self.message),
+            ("Place", &self.place),
+        ] {
             if !value.is_empty() {
                 out += &format!("{name}: {}\n", line(value));
             }
@@ -117,10 +124,27 @@ pub fn save(folder: &Path, crash: Crash) {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let files = folder.join(FOLDER);
     let _ = fs::create_dir_all(&files);
-    let lines: Vec<_> = log::recent(folder, 40).into_iter().rev().map(|e| format!("{} {} {}/{} {}", log::stamp(e.time), e.level.name(), e.program, e.part.name(), e.text)).collect();
+    let lines: Vec<_> = log::recent(folder, 40)
+        .into_iter()
+        .rev()
+        .map(|e| format!("{} {} {}/{} {}", log::stamp(e.time), e.level.name(), e.program, e.part.name(), e.text))
+        .collect();
     let clean = |t: &str| crate::portal::redact(t, &[]);
-    let crash = Crash { version: env!("CARGO_PKG_VERSION").into(), system: system(), log: lines.join("\n"), message: clean(&crash.message), doing: clean(&crash.doing), ..crash };
-    let name = format!("{}-{}-{}-{}.txt", crash.kind, log::stamp(crash.time).replace(':', ""), std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+    let crash = Crash {
+        version: env!("CARGO_PKG_VERSION").into(),
+        system: system(),
+        log: lines.join("\n"),
+        message: clean(&crash.message),
+        doing: clean(&crash.doing),
+        ..crash
+    };
+    let name = format!(
+        "{}-{}-{}-{}.txt",
+        crash.kind,
+        log::stamp(crash.time).replace(':', ""),
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    );
     let _ = fs::write(files.join(name), crash.to_text());
     let part = if crash.program == "window" { Part::Window } else { Part::App };
     log::write(folder, log::Level::Error, part, &format!("{} in the {}: {}", crash.kind, crash.program, crash.message));
@@ -136,7 +160,14 @@ fn tidy(folder: &Path) {
 /// Notes something that went wrong and that the user can't fix, once for each
 /// cause, so it can be reported like a crash.
 pub fn problem(folder: &Path, program: &str, part: Part, message: &str) {
-    let c = Crash { kind: "problem".into(), time: now(), program: program.into(), doing: part.name().into(), message: message.into(), ..Crash::default() };
+    let c = Crash {
+        kind: "problem".into(),
+        time: now(),
+        program: program.into(),
+        doing: part.name().into(),
+        message: message.into(),
+        ..Crash::default()
+    };
     let same = |o: &Crash| o.signature() == c.signature() && o.version == env!("CARGO_PKG_VERSION");
     if !all(folder).iter().any(same) {
         save(folder, c);
@@ -153,10 +184,20 @@ impl Session {
             && let Some(started) = log::read_stamp(started.trim())
             && !all(folder).iter().any(|c| c.program == program && c.time >= started)
         {
-            log::write(folder, log::Level::Info, Part::App, "the last run ended without finishing, as after a restart, a sign-out or being closed by the system");
+            log::write(
+                folder,
+                log::Level::Info,
+                Part::App,
+                "the last run ended without finishing, as after a restart, a sign-out or being closed by the system",
+            );
         }
         let _ = fs::write(&marker, log::stamp(now()));
-        log::write(folder, log::Level::Info, Part::App, &format!("started version {} on {}", env!("CARGO_PKG_VERSION"), system()));
+        log::write(
+            folder,
+            log::Level::Info,
+            Part::App,
+            &format!("started version {} on {}", env!("CARGO_PKG_VERSION"), system()),
+        );
         Self(marker)
     }
 }
@@ -178,12 +219,33 @@ pub fn catch(folder: &Path, program: &'static str) {
     let place = folder.to_path_buf();
     std::panic::set_hook(Box::new(move |info| {
         REPORTED.store(true, Ordering::SeqCst);
-        let message = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
-        let at = info.location().map(|l| format!("{}:{}:{}", l.file().replace('\\', "/"), l.line(), l.column())).unwrap_or_default();
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "no message".into());
+        let at = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file().replace('\\', "/"), l.line(), l.column()))
+            .unwrap_or_default();
         let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
         // `#` adds the addresses, which matter where the names are left out.
         let trace = format!("Program loaded at {:#x}\n{:#}", native::base(), Backtrace::force_capture());
-        save(&place, Crash { kind: "panic".into(), time: now(), program: program.into(), thread, doing: doing(), message, place: at, trace, ..Crash::default() });
+        save(
+            &place,
+            Crash {
+                kind: "panic".into(),
+                time: now(),
+                program: program.into(),
+                thread,
+                doing: doing(),
+                message,
+                place: at,
+                trace,
+                ..Crash::default()
+            },
+        );
         usual(info);
     }));
     native::watch(folder, program);
@@ -229,7 +291,18 @@ pub fn watch_for_freezes(program: &'static str, longest: Duration) {
                 && let Some(folder) = FOLDER_PATH.get()
             {
                 let doing = doing();
-                save(folder, Crash { kind: "freeze".into(), time: now(), program: program.into(), message: format!("no sign of life for {} seconds", longest.as_secs()), place: doing.clone(), doing, ..Crash::default() });
+                save(
+                    folder,
+                    Crash {
+                        kind: "freeze".into(),
+                        time: now(),
+                        program: program.into(),
+                        message: format!("no sign of life for {} seconds", longest.as_secs()),
+                        place: doing.clone(),
+                        doing,
+                        ..Crash::default()
+                    },
+                );
             }
         }
     });
@@ -297,8 +370,12 @@ mod native {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::Storage::FileSystem::{CREATE_ALWAYS, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, WriteFile};
-    use windows_sys::Win32::System::Diagnostics::Debug::{EXCEPTION_POINTERS, RtlCaptureStackBackTrace, SetUnhandledExceptionFilter};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CREATE_ALWAYS, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, WriteFile,
+    };
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        EXCEPTION_POINTERS, RtlCaptureStackBackTrace, SetUnhandledExceptionFilter,
+    };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 
     /// The file's path and first lines, ready before anything goes wrong.
@@ -352,13 +429,28 @@ mod native {
             let record = &*(*info).ExceptionRecord;
             let base = base();
             let at = record.ExceptionAddress as usize;
-            let _ = write!(out, "{head}Time: {}\nMessage: {} (code {:#x})\nPlace: program+{:#x}\n\n== Trace\n", now(), meaning(record.ExceptionCode as u32), record.ExceptionCode as u32, at.wrapping_sub(base));
+            let _ = write!(
+                out,
+                "{head}Time: {}\nMessage: {} (code {:#x})\nPlace: program+{:#x}\n\n== Trace\n",
+                now(),
+                meaning(record.ExceptionCode as u32),
+                record.ExceptionCode as u32,
+                at.wrapping_sub(base)
+            );
             let mut frames = [std::ptr::null_mut(); 40];
             let count = RtlCaptureStackBackTrace(0, 40, frames.as_mut_ptr(), std::ptr::null_mut());
             for f in &frames[..count as usize] {
                 let _ = writeln!(out, "program+{:#x}", (*f as usize).wrapping_sub(base));
             }
-            let file = CreateFileW(path.as_ptr(), FILE_GENERIC_WRITE, 0, std::ptr::null(), CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, std::ptr::null_mut());
+            let file = CreateFileW(
+                path.as_ptr(),
+                FILE_GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                CREATE_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            );
             if file != INVALID_HANDLE_VALUE {
                 WriteFile(file, out.text().as_ptr(), out.text().len() as u32, &mut 0, std::ptr::null_mut());
                 CloseHandle(file);
@@ -425,11 +517,17 @@ mod native {
     pub fn system() -> String {
         if cfg!(target_os = "macos") {
             let text = fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist").unwrap_or_default();
-            let version = text.split("<key>ProductVersion</key>").nth(1).and_then(|t| t.split("<string>").nth(1)?.split('<').next()).unwrap_or("?");
+            let version = text
+                .split("<key>ProductVersion</key>")
+                .nth(1)
+                .and_then(|t| t.split("<string>").nth(1)?.split('<').next())
+                .unwrap_or("?");
             return format!("macOS {version}");
         }
         let text = fs::read_to_string("/etc/os-release").unwrap_or_default();
-        text.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).map_or("Linux".into(), |n| n.trim_matches('"').to_string())
+        text.lines()
+            .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+            .map_or("Linux".into(), |n| n.trim_matches('"').to_string())
     }
 
     pub fn watch(folder: &Path, program: &str) {
@@ -441,7 +539,14 @@ mod native {
             // The first call loads a library, which mustn't happen in the handler.
             #[cfg(any(target_env = "gnu", target_vendor = "apple"))]
             backtrace([std::ptr::null_mut(); 1].as_mut_ptr(), 1);
-            let spare = libc::mmap(std::ptr::null_mut(), SPARE, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0);
+            let spare = libc::mmap(
+                std::ptr::null_mut(),
+                SPARE,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANON,
+                -1,
+                0,
+            );
             if spare != libc::MAP_FAILED {
                 // Never freed, since this thread, the main one, needs it to the end.
                 libc::sigaltstack(&libc::stack_t { ss_sp: spare, ss_flags: 0, ss_size: SPARE }, std::ptr::null_mut());
@@ -465,9 +570,15 @@ mod native {
             let meaning = SIGNALS.iter().find(|(s, _)| *s == signal).map_or("", |(_, m)| m);
             // SAFETY: the system passes valid details, and every buffer has its length given.
             unsafe {
-                let address = if matches!(signal, libc::SIGSEGV | libc::SIGBUS) { (*info).si_addr() as usize } else { 0 };
-                let _ = write!(out, "{head}Time: {}\nMessage: {meaning} (signal {signal}, address {address:#x})\nPlace: signal {signal}\n\n== Trace\n", libc::time(std::ptr::null_mut()));
-                let file = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o600 as libc::c_uint);
+                let address =
+                    if matches!(signal, libc::SIGSEGV | libc::SIGBUS) { (*info).si_addr() as usize } else { 0 };
+                let _ = write!(
+                    out,
+                    "{head}Time: {}\nMessage: {meaning} (signal {signal}, address {address:#x})\nPlace: signal {signal}\n\n== Trace\n",
+                    libc::time(std::ptr::null_mut())
+                );
+                let file =
+                    libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o600 as libc::c_uint);
                 if file >= 0 {
                     libc::write(file, out.text().as_ptr().cast(), out.text().len());
                     #[cfg(any(target_env = "gnu", target_vendor = "apple"))]
@@ -511,7 +622,12 @@ mod native {
     }
 
     pub fn system() -> String {
-        format!("Android {} on {} {}", property(c"ro.build.version.release"), property(c"ro.product.manufacturer"), property(c"ro.product.model"))
+        format!(
+            "Android {} on {} {}",
+            property(c"ro.build.version.release"),
+            property(c"ro.product.manufacturer"),
+            property(c"ro.product.model")
+        )
     }
     pub fn watch(_: &Path, _: &str) {}
 }
@@ -521,7 +637,14 @@ mod tests {
     use super::*;
 
     fn crash(kind: &str, message: &str, place: &str, time: u64) -> Crash {
-        Crash { kind: kind.into(), time, program: "watcher".into(), message: message.into(), place: place.into(), ..Crash::default() }
+        Crash {
+            kind: kind.into(),
+            time,
+            program: "watcher".into(),
+            message: message.into(),
+            place: place.into(),
+            ..Crash::default()
+        }
     }
 
     #[test]
@@ -530,9 +653,20 @@ mod tests {
         let f = folder.path();
         assert!(all(f).is_empty());
         log::write(f, log::Level::Info, Part::Login, "logged in");
-        save(f, Crash { thread: "main".into(), doing: "opening https://fw/x?t0ken".into(), trace: "0: a\n1: b".into(), ..crash("panic", "two\nlines: yes", "src/a.rs:1:2", 1_798_023_423) });
+        save(
+            f,
+            Crash {
+                thread: "main".into(),
+                doing: "opening https://fw/x?t0ken".into(),
+                trace: "0: a\n1: b".into(),
+                ..crash("panic", "two\nlines: yes", "src/a.rs:1:2", 1_798_023_423)
+            },
+        );
         let c = &all(f)[0];
-        assert_eq!((c.kind.as_str(), c.time, c.message.as_str(), c.place.as_str()), ("panic", 1_798_023_423, "two lines: yes", "src/a.rs:1:2"));
+        assert_eq!(
+            (c.kind.as_str(), c.time, c.message.as_str(), c.place.as_str()),
+            ("panic", 1_798_023_423, "two lines: yes", "src/a.rs:1:2")
+        );
         assert_eq!((c.trace.as_str(), c.thread.as_str()), ("0: a\n1: b", "main"));
         assert!(c.log.ends_with("logged in") && !c.doing.contains("t0ken"), "{c:?}");
         assert!(!c.system.is_empty() && !c.version.is_empty());
@@ -543,7 +677,9 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let files = folder.path().join(FOLDER);
         fs::create_dir_all(files.join("a folder")).unwrap();
-        for (name, text) in [("empty", &b""[..]), ("other", b"hello"), ("bytes", b"\xff\xfe\x00"), ("only a title", TITLE.as_bytes())] {
+        for (name, text) in
+            [("empty", &b""[..]), ("other", b"hello"), ("bytes", b"\xff\xfe\x00"), ("only a title", TITLE.as_bytes())]
+        {
             fs::write(files.join(name), text).unwrap();
         }
         fs::write(files.join("half"), format!("{TITLE}\nKind: fault\nTime: 1798023423\nMessage: used mem")).unwrap();

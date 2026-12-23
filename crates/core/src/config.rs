@@ -110,7 +110,18 @@ fn session_minutes() -> u64 {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { notifications: true, problem_reports: true, detailed_log: false, theme: Theme::System, system_colors: false, stop_after_rejected: 1, stop_after_unexpected: 5, check: Check::default(), timing: Timing::default(), profiles: Vec::new() }
+        Self {
+            notifications: true,
+            problem_reports: true,
+            detailed_log: false,
+            theme: Theme::System,
+            system_colors: false,
+            stop_after_rejected: 1,
+            stop_after_unexpected: 5,
+            check: Check::default(),
+            timing: Timing::default(),
+            profiles: Vec::new(),
+        }
     }
 }
 impl Default for Check {
@@ -122,7 +133,13 @@ impl Default for Timing {
     fn default() -> Self {
         // A phone hears about lost logins from Android, and has a battery to save.
         let check_seconds = if cfg!(target_os = "android") { 900 } else { 60 };
-        Self { check_seconds, near_expiry_seconds: 5, timeout_seconds: 10, retry_seconds: vec![2, 4, 8, 16, 30], vpn_check_minutes: 5 }
+        Self {
+            check_seconds,
+            near_expiry_seconds: 5,
+            timeout_seconds: 10,
+            retry_seconds: vec![2, 4, 8, 16, 30],
+            vpn_check_minutes: 5,
+        }
     }
 }
 
@@ -164,7 +181,12 @@ impl Profile {
         if url.host_str().is_none() || !matches!(url.scheme(), "http" | "https") {
             return Err("portal address must start with https:// or http://".into());
         }
-        if url.path() != "/" || url.query().is_some() || url.fragment().is_some() || !url.username().is_empty() || url.password().is_some() {
+        if url.path() != "/"
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
             return Err("portal address must be only the scheme, host and port".into());
         }
         if url.scheme() == "http" && !self.allow_http {
@@ -202,8 +224,12 @@ impl Config {
             return Err("check website must start with http://, because a firewall can't redirect https://".into());
         }
         let t = &self.timing;
-        if !(5..=DAY).contains(&t.check_seconds) || t.near_expiry_seconds < 1 || !(1..=120).contains(&t.timeout_seconds) {
-            return Err("timing: check_seconds must be 5 to 86400, near_expiry_seconds 1 or more, timeout_seconds 1 to 120".into());
+        if !(5..=DAY).contains(&t.check_seconds) || t.near_expiry_seconds < 1 || !(1..=120).contains(&t.timeout_seconds)
+        {
+            return Err(
+                "timing: check_seconds must be 5 to 86400, near_expiry_seconds 1 or more, timeout_seconds 1 to 120"
+                    .into(),
+            );
         }
         if t.retry_seconds.is_empty() || !t.retry_seconds.iter().all(|s| (1..=DAY).contains(s)) {
             return Err("timing: retry_seconds needs at least one wait, each 1 to 86400".into());
@@ -243,7 +269,14 @@ impl Config {
     /// Whether logins could go differently with these settings. A new theme is no
     /// reason to try a rejected password again.
     pub fn logs_in_like(&self, other: &Self) -> bool {
-        let same = Self { notifications: other.notifications, problem_reports: other.problem_reports, detailed_log: other.detailed_log, theme: other.theme, system_colors: other.system_colors, ..self.clone() };
+        let same = Self {
+            notifications: other.notifications,
+            problem_reports: other.problem_reports,
+            detailed_log: other.detailed_log,
+            theme: other.theme,
+            system_colors: other.system_colors,
+            ..self.clone()
+        };
         same == *other
     }
 
@@ -303,7 +336,12 @@ mod tests {
         let p = Profile::new("A", "https://fw.example:1003", "u");
         let owns = |u: &str| p.owns(&Url::parse(u).unwrap());
         assert!(owns("https://FW.example:1003/fgtauth?1"));
-        for other in ["http://fw.example:1003/", "https://fw.example/", "https://fw.example.evil:1003/", "https://fw.example:1003@evil/"] {
+        for other in [
+            "http://fw.example:1003/",
+            "https://fw.example/",
+            "https://fw.example.evil:1003/",
+            "https://fw.example:1003@evil/",
+        ] {
             assert!(!owns(other), "{other}");
         }
         let moved = Profile::new("A", "https://fw.example:1004", "u");
@@ -314,7 +352,9 @@ mod tests {
     fn names_that_differ_only_in_capitals_are_the_same() {
         // Commands and the window look names up without regard to capitals, so
         // two such networks would be mixed up.
-        assert!(with(|c| c.profiles.push(Profile::new("a", "https://other.example", "u"))).unwrap_err().contains("twice"));
+        assert!(
+            with(|c| c.profiles.push(Profile::new("a", "https://other.example", "u"))).unwrap_err().contains("twice")
+        );
     }
 
     #[test]
@@ -356,10 +396,29 @@ mod tests {
     #[test]
     fn unusual_portal_addresses() {
         let ok = |p: &str| Profile::new("A", p, "u").portal_url().is_ok();
-        for good in ["https://[fd00::1]:1003", "https://FW.example:1003/", "https://fw.example.", "https://bücher.example", "https://10.0.0.1"] {
+        for good in [
+            "https://[fd00::1]:1003",
+            "https://FW.example:1003/",
+            "https://fw.example.",
+            "https://bücher.example",
+            "https://10.0.0.1",
+        ] {
             assert!(ok(good), "{good}");
         }
-        for bad in ["", " ", "fw.example", "ftp://fw", "https://", "https://fw:99999", "https://me@fw", "https://me:pw@fw", "https://fw/?a", "https://fw/#a", "javascript:alert(1)", "file:///c:/x"] {
+        for bad in [
+            "",
+            " ",
+            "fw.example",
+            "ftp://fw",
+            "https://",
+            "https://fw:99999",
+            "https://me@fw",
+            "https://me:pw@fw",
+            "https://fw/?a",
+            "https://fw/#a",
+            "javascript:alert(1)",
+            "file:///c:/x",
+        ] {
             assert!(!ok(bad), "{bad}");
         }
         // The usual port may be written or left out.
@@ -391,7 +450,15 @@ mod tests {
                 }
             }
         }
-        for wrong in ["check = 5", "profiles = {}", "[timing]\ncheck_seconds = -1", "[timing]\ncheck_seconds = 1.5", "notifications = \"yes\"", "a = 1\na = 1", "[[profiles]]\nname = \"x\""] {
+        for wrong in [
+            "check = 5",
+            "profiles = {}",
+            "[timing]\ncheck_seconds = -1",
+            "[timing]\ncheck_seconds = 1.5",
+            "notifications = \"yes\"",
+            "a = 1\na = 1",
+            "[[profiles]]\nname = \"x\"",
+        ] {
             assert!(Config::parse(wrong).is_err(), "{wrong}");
         }
     }

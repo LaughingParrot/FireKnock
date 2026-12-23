@@ -8,7 +8,9 @@ fn command() -> Result<Command, String> {
     // Tests point this at the program they built.
     let path = match std::env::var_os("FORTINET_WATCHER") {
         Some(p) => PathBuf::from(p),
-        None => std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(format!("fortinet-watcher{}", std::env::consts::EXE_SUFFIX)),
+        None => std::env::current_exe()
+            .map_err(|e| e.to_string())?
+            .with_file_name(format!("fortinet-watcher{}", std::env::consts::EXE_SUFFIX)),
     };
     if !path.exists() {
         return Err(format!("{} is missing. Keep both programs in the same folder.", path.display()));
@@ -25,12 +27,25 @@ fn command() -> Result<Command, String> {
 
 /// Starts watching. The watcher keeps running after this program ends.
 pub fn start() -> Result<(), String> {
-    command()?.arg("run").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ()).map_err(|e| e.to_string())
+    command()?
+        .arg("run")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Runs one command and returns its exit code and message.
 fn ask(args: &[&str], input: &str) -> Result<(i32, String), String> {
-    let mut child = command()?.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let mut child = command()?
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(input.as_bytes());
     }
@@ -111,9 +126,18 @@ pub fn old_version_starts() -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let task = Command::new("schtasks").args(["/query", "/tn", "Fortinet Auto Login", "/xml"]).creation_flags(0x0800_0000).output();
+        let task = Command::new("schtasks")
+            .args(["/query", "/tn", "Fortinet Auto Login", "/xml"])
+            .creation_flags(0x0800_0000)
+            .output();
         // The task's own setting comes last; a trigger can have one too.
-        task.is_ok_and(|t| t.status.success() && String::from_utf8_lossy(&t.stdout).split("<Settings>").nth(1).is_some_and(|s| !s.contains("<Enabled>false</Enabled>")))
+        task.is_ok_and(|t| {
+            t.status.success()
+                && String::from_utf8_lossy(&t.stdout)
+                    .split("<Settings>")
+                    .nth(1)
+                    .is_some_and(|s| !s.contains("<Enabled>false</Enabled>"))
+        })
     }
     #[cfg(not(windows))]
     false

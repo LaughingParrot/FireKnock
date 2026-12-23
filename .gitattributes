@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.gif binary
+*.icns binary
+*.ico binary
+*.jar binary
+*.png binary
+*.ttf binary
+Cargo.lock linguist-generated
+android/gradlew linguist-vendored
+android/gradlew.bat linguist-vendored

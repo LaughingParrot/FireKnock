@@ -1,15 +1,15 @@
-# General Fortinet auto-login in Rust + Slint: design
+# FireKnock: design
 
-Date: 2026-12-23. Status: approved 2026-12-23. In development.
+How the app works and why. The [README](../README.md) says how to use it.
 
 ## Intent
 
 Fortinet captive portals log people out every few hours. This app logs them
 back in automatically, without a browser.
 
-The existing Python version drives hidden Edge through Selenium, runs only on
-Windows and is written around BITS Pilani. The new version is small, runs on
-Windows, macOS, Linux and Android, and works with any standard Fortinet portal.
+The first version, in Python, drove hidden Edge through Selenium, ran only on
+Windows and was written around BITS Pilani. This one is small, runs on Windows,
+macOS, Linux and Android, and is made for any standard Fortinet portal.
 
 ## Goals
 
@@ -41,18 +41,6 @@ data or memory.
 | Scheduled runs that exit | Nothing stays running, but needs three different schedulers and reacts slowly on macOS and Linux |
 | One app containing both watcher and window | Simpler to package, but keeps GUI code loaded all the time |
 
-## Decided by the project owner
-
-- Rust and Slint, with no browser.
-- Windows, macOS, Linux and Android support.
-- General: check website, portal and all other settings are changeable. The only
-  fixed assumption is that the portal is Fortinet's.
-- Direct checks go to the portal itself.
-- With a kill switch, ask for an exception; without one, stop for that VPN and
-  tell the user.
-
-Everything else here is a proposal that approval of this document accepts.
-
 ## Programs
 
 | Program | Runs | Does |
@@ -61,8 +49,7 @@ Everything else here is a proposal that approval of this document accepts.
 | `fortinet-ui` | From sign-in or when opened, one copy per user | Tray icon, setup, settings, status |
 
 They share a library crate holding settings, portal parsing and the login flow.
-The project lives at the repository root. The Python version was removed at the
-owner's request and remains in git history.
+The Python version remains in git history.
 
 The two programs communicate through files in the per-user app folder:
 
@@ -168,8 +155,8 @@ window can be closed at any time without stopping the watcher.
   the status and has Open, Log in now, Pause or Resume, and Quit, which also stops
   the watcher. The icon turns grey while automatic login is off or paused. On
   Android, the notification does this job.
-- **Icon.** Two parallel lines, bent like a lying S, and a dot at the foot: Wi-Fi
-  waves that form an F.
+- **Icon.** An F whose upright is a ball that falls and knocks on a door. Its arms
+  are two waves.
 - **First start.** A notice lists what the app sends and why. Nothing is sent and
   no login starts until the user agrees. Declining quits the app.
 - **Look.** Minimal and flat: no gradients, shadows, cards or decoration. Type, space
@@ -221,7 +208,7 @@ macOS and `SO_BINDTODEVICE` on Linux. Only the app's own requests are affected.
 
 ### When a kill switch is detected
 
-Decided by the project owner: warn, ask for an exception, continue if it is
+Warn, ask for an exception, continue if it is
 added, otherwise stop for that VPN and say so.
 
 A portal that can't be reached proves nothing on another network, such as at
@@ -402,19 +389,3 @@ asked.
 - **Licences.** The project uses CC BY 4.0, chosen by the owner. Creative Commons
   advises against its licences for software. Check that Slint's royalty-free
   terms and attribution suit it, on desktop and Android, before the first release.
-
-## Left to the builder
-
-HTTP, TLS, notification and credential libraries; file and module layout; exact
-window styling. The HTTP choice must support adapter binding, connecting to a
-saved address while verifying the host name, and approving one certificate.
-
-## Build order
-
-1. Portal parsing, fake portal and `diagnose`, then a check on campus.
-2. Login flow, profiles, password storage and the watcher.
-3. VPN handling.
-4. Slint window and setup.
-5. Start at sign-in, packaging and measurements on all three desktop systems.
-6. Android app, reusing the tested login code, with battery measurements on a
-   real phone.

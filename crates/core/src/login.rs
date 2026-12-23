@@ -90,7 +90,9 @@ pub fn log_in(client: &Client, check: &Check, profile: &Profile, password: &str,
         return Outcome::Unexpected("the login form has an invalid address".into());
     };
     if !profile.owns(&target) {
-        return Outcome::Unsupported("the login form sends passwords to a different address, so nothing was sent".into());
+        return Outcome::Unsupported(
+            "the login form sends passwords to a different address, so nothing was sent".into(),
+        );
     }
 
     let user_field = profile.user_field.as_ref().unwrap_or(&form.user_field);
@@ -113,7 +115,10 @@ pub fn log_in(client: &Client, check: &Check, profile: &Profile, password: &str,
         if let Err(e) = client.get(k, &mut cookies) {
             return Outcome::Network(e);
         }
-    } else if parse_form(&reply.body).is_some() || says_rejected(&reply.body) || link(&reply, &target, "fgtauth").is_some() {
+    } else if parse_form(&reply.body).is_some()
+        || says_rejected(&reply.body)
+        || link(&reply, &target, "fgtauth").is_some()
+    {
         return Outcome::Rejected;
     } else if needs_other_sign_in(&reply.body) {
         return Outcome::Unsupported("this portal asks for a code or another sign-in system".into());
@@ -124,7 +129,9 @@ pub fn log_in(client: &Client, check: &Check, profile: &Profile, password: &str,
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(500));
         }
-        if (past_vpn && check.direct && check_online(&direct, check) == Online::Yes) || check_online(&plain, check) == Online::Yes {
+        if (past_vpn && check.direct && check_online(&direct, check) == Online::Yes)
+            || check_online(&plain, check) == Online::Yes
+        {
             return Outcome::LoggedIn(keepalive);
         }
     }
@@ -141,7 +148,12 @@ pub fn log_in(client: &Client, check: &Check, profile: &Profile, password: &str,
 }
 
 /// Opens the login page, following redirects only within the approved portal.
-fn open_page(client: &Client, profile: &Profile, mut url: Url, cookies: &mut Cookies) -> Result<(Response, Url), Outcome> {
+fn open_page(
+    client: &Client,
+    profile: &Profile,
+    mut url: Url,
+    cookies: &mut Cookies,
+) -> Result<(Response, Url), Outcome> {
     for _ in 0..4 {
         if !profile.owns(&url) {
             return Err(Outcome::Unsupported("the portal sends logins to a different address".into()));

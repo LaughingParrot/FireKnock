@@ -1,12 +1,12 @@
 //! Turns settings and state into what the window shows, and back.
 use crate::{HealthRow, LogLine, Mark, NetworkForm, ReportRow, SettingsForm, StatusView, Tone, VpnRow};
-use fortinet_core::vpn::{Memory, Permission};
 use fortinet_core::config::{Config, Profile};
 use fortinet_core::crash::Crash;
 use fortinet_core::health::{Check, Health};
 use fortinet_core::log::{Entry, Level, Part};
 use fortinet_core::report;
 use fortinet_core::store::{State, duration};
+use fortinet_core::vpn::{Memory, Permission};
 use slint::SharedString;
 use std::collections::BTreeMap;
 
@@ -153,8 +153,11 @@ pub fn health(checks: &BTreeMap<Part, Check>, running: bool, broken: Option<&str
         (Part::Notifications, "Notifications"),
     ];
     let row = |(part, name): (Part, &str)| {
-        let mut row = HealthRow { name: name.into(), detail: "Not used yet".into(), since: "".into(), mark: Mark::Idle };
-        if part == Part::Settings && let Some(why) = broken {
+        let mut row =
+            HealthRow { name: name.into(), detail: "Not used yet".into(), since: "".into(), mark: Mark::Idle };
+        if part == Part::Settings
+            && let Some(why) = broken
+        {
             (row.mark, row.detail) = (Mark::Failed, sentence(why).into());
         } else if !running {
             // What the watcher said before it ended says nothing about now.
@@ -166,7 +169,10 @@ pub fn health(checks: &BTreeMap<Part, Check>, running: bool, broken: Option<&str
                 Health::Attention => Mark::Attention,
                 Health::Failed => Mark::Failed,
             };
-            (row.detail, row.since) = (capital(&c.detail).into(), format!("since {}", ago(c.since, now)).replace("since just now", "just now").into());
+            (row.detail, row.since) = (
+                capital(&c.detail).into(),
+                format!("since {}", ago(c.since, now)).replace("since just now", "just now").into(),
+            );
         }
         row
     };
@@ -180,13 +186,24 @@ pub fn log(entries: Vec<Entry>, only_problems: bool, now: u64) -> Vec<LogLine> {
             Level::Warn => Mark::Attention,
             Level::Error => Mark::Failed,
         };
-        LogLine { when: format!("{} · {}", capital(&ago(e.time, now)), capital(e.part.name())).into(), text: capital(&e.text).into(), mark }
+        LogLine {
+            when: format!("{} · {}", capital(&ago(e.time, now)), capital(e.part.name())).into(),
+            text: capital(&e.text).into(),
+            mark,
+        }
     };
     entries.into_iter().filter(|e| !only_problems || e.level >= Level::Warn).take(150).map(line).collect()
 }
 
 pub fn reports(waiting: &[Crash], now: u64) -> Vec<ReportRow> {
-    waiting.iter().map(|c| ReportRow { title: report::headline(c).into(), when: capital(&ago(c.time, now)).into(), message: c.message.as_str().into() }).collect()
+    waiting
+        .iter()
+        .map(|c| ReportRow {
+            title: report::headline(c).into(),
+            when: capital(&ago(c.time, now)).into(),
+            message: c.message.as_str().into(),
+        })
+        .collect()
 }
 
 /// Accepts an address with or without `https://` and drops any path.
@@ -207,14 +224,20 @@ pub fn vpns(c: &Config, memory: &Memory) -> Vec<VpnRow> {
             Permission::Waiting => "Waiting for an exception for",
             Permission::Unsupported => "Automatic login doesn't work with",
         };
-        Some(VpnRow { vpn: k.vpn.as_str().into(), portal: k.portal.as_str().into(), note: format!("{text} {}", network.name).into() })
+        Some(VpnRow {
+            vpn: k.vpn.as_str().into(),
+            portal: k.portal.as_str().into(),
+            note: format!("{text} {}", network.name).into(),
+        })
     };
     memory.vpns.iter().filter_map(row).collect()
 }
 
 /// Fills in what to ask when the connected VPN blocks a portal.
 fn ask(v: &mut StatusView, c: &Config, vpn: &str, advice: Option<&str>, memory: &Memory) {
-    let blocked = |p: &&Profile| p.enabled && matches!(memory.permission(vpn, &p.portal), Some(Permission::Waiting | Permission::Unsupported));
+    let blocked = |p: &&Profile| {
+        p.enabled && matches!(memory.permission(vpn, &p.portal), Some(Permission::Waiting | Permission::Unsupported))
+    };
     let Some(p) = c.profiles.iter().find(blocked) else { return };
     let Ok(url) = p.portal_url() else { return };
     v.vpn_waiting = memory.permission(vpn, &p.portal) == Some(Permission::Waiting);
@@ -226,14 +249,19 @@ fn ask(v: &mut StatusView, c: &Config, vpn: &str, advice: Option<&str>, memory: 
         return;
     }
     v.vpn_host = url.host_str().unwrap_or_default().into();
-    v.vpn_ip = memory.addresses.get(&p.portal).map(|a| a.to_string()).filter(|a| v.vpn_host != *a).unwrap_or_default().into();
+    v.vpn_ip =
+        memory.addresses.get(&p.portal).map(|a| a.to_string()).filter(|a| v.vpn_host != *a).unwrap_or_default().into();
     v.vpn_port = url.port_or_known_default().unwrap_or(443).to_string().into();
     if v.vpn_waiting {
         v.problem = format!("{vpn} may be blocking your login").into();
         v.problem_text = format!("The VPN or a firewall appears to be blocking {}. {} Login continues as soon as it can be reached.", p.name, advice.unwrap_or("Add this portal to the VPN's exceptions, sometimes called split tunnelling, or allow local network access.")).into();
     } else {
         v.problem = format!("Automatic login won't work with {vpn}").into();
-        v.problem_text = format!("{} is blocked while this VPN is connected. Disconnect it, or add this portal to its exceptions.", p.name).into();
+        v.problem_text = format!(
+            "{} is blocked while this VPN is connected. Disconnect it, or add this portal to its exceptions.",
+            p.name
+        )
+        .into();
     }
 }
 
@@ -262,7 +290,8 @@ fn view(c: &Config, state: Option<&State>, memory: &Memory, running: bool, pause
         paused,
         ..Default::default()
     };
-    let mut say = |line: &str, big: &str, caption: &str| (v.line, v.big, v.caption) = (line.into(), big.into(), caption.into());
+    let mut say =
+        |line: &str, big: &str, caption: &str| (v.line, v.big, v.caption) = (line.into(), big.into(), caption.into());
     if !running {
         say("Automatic login is off", "Off", "Start automatic login to stay connected.");
         return v;
@@ -297,9 +326,14 @@ fn view(c: &Config, state: Option<&State>, memory: &Memory, running: bool, pause
             v.internet = "Waiting for login".into();
             let detail = sentence(&s.detail);
             let (title, text) = match status {
-                "rejected" => ("The portal rejected your login", "Trying has stopped, to lower the risk of locking your account."),
+                "rejected" => {
+                    ("The portal rejected your login", "Trying has stopped, to lower the risk of locking your account.")
+                }
                 "needs password" => ("Enter your password", detail.as_str()),
-                "certificate" => ("The portal's certificate isn't trusted", "Nothing was sent. If it changed, add the network again to look at the new certificate and approve it."),
+                "certificate" => (
+                    "The portal's certificate isn't trusted",
+                    "Nothing was sent. If it changed, add the network again to look at the new certificate and approve it.",
+                ),
                 "unknown portal" => ("New login page found", "This page isn't in your networks, so nothing was sent."),
                 _ => ("Can't log in to this portal", detail.as_str()),
             };
@@ -357,16 +391,42 @@ mod tests {
 
     #[test]
     fn the_log_can_show_only_problems() {
-        let entry = |level, text: &str| Entry { time: 5, level, program: "watcher".into(), part: Part::Login, text: text.into() };
+        let entry = |level, text: &str| Entry {
+            time: 5,
+            level,
+            program: "watcher".into(),
+            part: Part::Login,
+            text: text.into(),
+        };
         let all = || vec![entry(Level::Error, "é broke"), entry(Level::Info, "fine"), entry(Level::Warn, "")];
-        assert_eq!(log(all(), false, 5)[0], LogLine { when: "Just now · Login".into(), text: "É broke".into(), mark: Mark::Failed });
+        assert_eq!(
+            log(all(), false, 5)[0],
+            LogLine { when: "Just now · Login".into(), text: "É broke".into(), mark: Mark::Failed }
+        );
         assert_eq!((log(all(), false, 9).len(), log(all(), true, 9).len()), (3, 2));
     }
 
     #[test]
     fn the_colour_says_who_must_act() {
-        let tone = |st: &str, running, paused| status(&config(), Some(&State { status: st.into(), ..State::default() }), &Memory::default(), running, paused, 0).tone;
-        for (st, want) in [("online", Tone::Court), ("", Tone::Court), ("offline", Tone::Off), ("no wifi", Tone::Off), ("rejected", Tone::Clay), ("certificate", Tone::Clay)] {
+        let tone = |st: &str, running, paused| {
+            status(
+                &config(),
+                Some(&State { status: st.into(), ..State::default() }),
+                &Memory::default(),
+                running,
+                paused,
+                0,
+            )
+            .tone
+        };
+        for (st, want) in [
+            ("online", Tone::Court),
+            ("", Tone::Court),
+            ("offline", Tone::Off),
+            ("no wifi", Tone::Off),
+            ("rejected", Tone::Clay),
+            ("certificate", Tone::Clay),
+        ] {
             assert_eq!(tone(st, true, false), want, "{st}");
         }
         assert_eq!((tone("rejected", false, false), tone("online", true, true)), (Tone::Off, Tone::Off));
@@ -404,7 +464,11 @@ mod tests {
 
     #[test]
     fn understands_typed_addresses() {
-        for (typed, want) in [("fw.example.edu:1003", "https://fw.example.edu:1003/"), (" https://fw.example.edu/login?x ", "https://fw.example.edu/"), ("http://10.0.0.1:1000/fgtauth?1", "http://10.0.0.1:1000/")] {
+        for (typed, want) in [
+            ("fw.example.edu:1003", "https://fw.example.edu:1003/"),
+            (" https://fw.example.edu/login?x ", "https://fw.example.edu/"),
+            ("http://10.0.0.1:1000/fgtauth?1", "http://10.0.0.1:1000/"),
+        ] {
             assert_eq!(portal_address(typed).unwrap().as_str(), want);
         }
         for typed in ["", "https://", "ftp://x", "a b"] {
@@ -414,7 +478,13 @@ mod tests {
 
     #[test]
     fn shows_the_time_left() {
-        let s = State { status: "online".into(), profile: Some("Hostel".into()), logged_in_at: Some(1000), expires_at: Some(15_400), ..State::default() };
+        let s = State {
+            status: "online".into(),
+            profile: Some("Hostel".into()),
+            logged_in_at: Some(1000),
+            expires_at: Some(15_400),
+            ..State::default()
+        };
         let m = Memory::default();
         let v = status(&config(), Some(&s), &m, true, false, 1000 + 4320);
         assert_eq!((v.big.as_str(), v.left), ("2 h 48 min", 0.7));
@@ -426,7 +496,16 @@ mod tests {
 
     #[test]
     fn asks_for_a_password_only_when_that_helps() {
-        let view = |st: &str| status(&config(), Some(&State { status: st.into(), ..State::default() }), &Memory::default(), true, false, 0);
+        let view = |st: &str| {
+            status(
+                &config(),
+                Some(&State { status: st.into(), ..State::default() }),
+                &Memory::default(),
+                true,
+                false,
+                0,
+            )
+        };
         assert!(view("rejected").needs_password && view("needs password").needs_password);
         for st in ["certificate", "unsupported", "problem", "unknown portal"] {
             assert!(!view(st).needs_password && !view(st).problem.is_empty(), "{st}");
@@ -440,7 +519,16 @@ mod tests {
         let mut m = Memory::default();
         m.set("WARP", &c.profiles[0].portal, Permission::Waiting, 0);
         m.set("Old", "https://gone.example:1", Permission::Allowed, 0);
-        let view = |vpn: &str, st: &str| status(&c, Some(&State { status: st.into(), vpn: Some(vpn.into()), ..State::default() }), &m, true, false, 0);
+        let view = |vpn: &str, st: &str| {
+            status(
+                &c,
+                Some(&State { status: st.into(), vpn: Some(vpn.into()), ..State::default() }),
+                &m,
+                true,
+                false,
+                0,
+            )
+        };
         let v = view("WARP", "online");
         assert!(v.vpn_waiting && v.problem.contains("WARP"));
         assert_eq!((v.vpn_host.as_str(), v.vpn_ip.as_str(), v.vpn_port.as_str()), ("192.168.1.1", "", "1003"));
@@ -509,14 +597,46 @@ mod tests {
     #[test]
     fn every_status_can_be_shown() {
         let c = config();
-        let words = ["", "online", "offline", "vpn", "no wifi", "paused", "rejected", "needs password", "certificate", "unknown portal", "unsupported", "problem", "something new"];
+        let words = [
+            "",
+            "online",
+            "offline",
+            "vpn",
+            "no wifi",
+            "paused",
+            "rejected",
+            "needs password",
+            "certificate",
+            "unknown portal",
+            "unsupported",
+            "problem",
+            "something new",
+        ];
         for status_word in words {
-            for (from, to) in [(None, None), (Some(0), Some(0)), (Some(500), Some(400)), (Some(u64::MAX), Some(u64::MAX)), (Some(u64::MAX), Some(101)), (None, Some(900))] {
+            for (from, to) in [
+                (None, None),
+                (Some(0), Some(0)),
+                (Some(500), Some(400)),
+                (Some(u64::MAX), Some(u64::MAX)),
+                (Some(u64::MAX), Some(101)),
+                (None, Some(900)),
+            ] {
                 for (config, vpn) in [(&c, None), (&Config::default(), Some("WARP".to_string()))] {
-                    let s = State { status: status_word.into(), logged_in_at: from, expires_at: to, vpn, profile: Some("gone".into()), ..State::default() };
+                    let s = State {
+                        status: status_word.into(),
+                        logged_in_at: from,
+                        expires_at: to,
+                        vpn,
+                        profile: Some("gone".into()),
+                        ..State::default()
+                    };
                     let v = status(config, Some(&s), &Memory::default(), true, false, 100);
                     assert!(!v.line.is_empty() && !v.big.is_empty());
-                    assert!(v.left == -1.0 || (0.0..=1.0).contains(&v.left), "{status_word} {from:?} {to:?}: {}", v.left);
+                    assert!(
+                        v.left == -1.0 || (0.0..=1.0).contains(&v.left),
+                        "{status_word} {from:?} {to:?}: {}",
+                        v.left
+                    );
                 }
             }
         }
@@ -525,7 +645,11 @@ mod tests {
 
     #[test]
     fn odd_addresses_are_refused_or_cleaned() {
-        for (text, want) in [("[fd00::1]:1003", "https://[fd00::1]:1003/"), ("https://me:pw@fw:1003/x?y#z", "https://fw:1003/"), ("FW.Example", "https://fw.example/")] {
+        for (text, want) in [
+            ("[fd00::1]:1003", "https://[fd00::1]:1003/"),
+            ("https://me:pw@fw:1003/x?y#z", "https://fw:1003/"),
+            ("FW.Example", "https://fw.example/"),
+        ] {
             assert_eq!(portal_address(text).unwrap().as_str(), want);
         }
         for bad in ["", "   ", "https://", "file:///c:/x", "javascript://x", "a b", "https://fw:99999", "😀 😀"] {

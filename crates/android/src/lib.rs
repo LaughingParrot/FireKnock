@@ -28,7 +28,14 @@ fn call(name: &JNIStr, args: [Option<&str>; 2]) -> Result<Option<String>, String
         let class = NATIVE.get().ok_or(Error::NullPtr("Native"))?;
         let [a, b] = args.map(|t| t.map(|t| env.new_string(t)).transpose());
         let (a, b) = (a?.unwrap_or_default(), b?.unwrap_or_default());
-        let result = env.call_static_method(class, name, jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"), &[JValue::Object(&a), JValue::Object(&b)])?.l()?;
+        let result = env
+            .call_static_method(
+                class,
+                name,
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
+                &[JValue::Object(&a), JValue::Object(&b)],
+            )?
+            .l()?;
         if result.is_null() {
             return Ok(None);
         }
@@ -89,7 +96,13 @@ impl watch::Host for Phone {
 
 /// Runs first in both processes. `screens` is true in the one with the window.
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_start<'a>(mut env: EnvUnowned<'a>, class: JClass<'a>, context: JObject<'a>, dir: JString<'a>, screens: jboolean) {
+extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_start<'a>(
+    mut env: EnvUnowned<'a>,
+    class: JClass<'a>,
+    context: JObject<'a>,
+    dir: JString<'a>,
+    screens: jboolean,
+) {
     env.with_env(|env| -> Result<(), Error> {
         let _ = APP_DIR.set(dir.try_to_string(env)?.into());
         let _ = NATIVE.set(env.new_global_ref(class)?);
@@ -118,7 +131,10 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_start<
 
 /// Watches until asked to stop. Returns null, or what went wrong.
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_run<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>) -> JString<'a> {
+extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_run<'a>(
+    mut env: EnvUnowned<'a>,
+    _: JClass<'a>,
+) -> JString<'a> {
     env.with_env(|env: &mut Env<'a>| -> Result<JString<'a>, Error> {
         match Store::open().and_then(|s| watch::run(s, &Phone)) {
             Ok(()) => Ok(JString::default()),
@@ -129,13 +145,26 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_run<'a
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_wake<'a>(_: EnvUnowned<'a>, _: JClass<'a>, check: jboolean) {
+extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_wake<'a>(
+    _: EnvUnowned<'a>,
+    _: JClass<'a>,
+    check: jboolean,
+) {
     if check { wake::check_early() } else { wake::wake_here() }
 }
 
 /// A crash that Java or Android noticed.
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_crash<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, kind: JString<'a>, program: JString<'a>, time: jlong, message: JString<'a>, place: JString<'a>, trace: JString<'a>) {
+extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_crash<'a>(
+    mut env: EnvUnowned<'a>,
+    _: JClass<'a>,
+    kind: JString<'a>,
+    program: JString<'a>,
+    time: jlong,
+    message: JString<'a>,
+    place: JString<'a>,
+    trace: JString<'a>,
+) {
     env.with_env(|env| -> Result<(), Error> {
         let text = |t: JString| t.try_to_string(env);
         let c = Crash { kind: text(kind)?, program: text(program)?, time: time as u64, message: text(message)?, place: text(place)?, trace: text(trace)?, ..Crash::default() };
@@ -152,7 +181,11 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_crash<
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_note<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, text: JString<'a>) {
+extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_note<'a>(
+    mut env: EnvUnowned<'a>,
+    _: JClass<'a>,
+    text: JString<'a>,
+) {
     env.with_env(|env| -> Result<(), Error> {
         let text = text.try_to_string(env)?;
         if let Ok(s) = Store::open() {
@@ -165,10 +198,22 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_note<'
 
 /// Android's current networks. `wifi` is 0 without one.
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_network<'a>(mut env: EnvUnowned<'a>, _: JClass<'a>, wifi: jlong, captive: jboolean, place: JString<'a>, vpn: JString<'a>) {
+extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_network<'a>(
+    mut env: EnvUnowned<'a>,
+    _: JClass<'a>,
+    wifi: jlong,
+    captive: jboolean,
+    place: JString<'a>,
+    vpn: JString<'a>,
+) {
     env.with_env(|env| -> Result<(), Error> {
         let text = |t: JString| if t.is_null() { Ok(None) } else { t.try_to_string(env).map(Some) };
-        phone::set(Networks { wifi: (wifi != 0).then_some(wifi as u64), captive, place: text(place)?, vpn: text(vpn)? });
+        phone::set(Networks {
+            wifi: (wifi != 0).then_some(wifi as u64),
+            captive,
+            place: text(place)?,
+            vpn: text(vpn)?,
+        });
         Ok(())
     })
     .resolve::<ThrowRuntimeExAndDefault>()

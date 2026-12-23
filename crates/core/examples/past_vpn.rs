@@ -20,7 +20,9 @@ fn main() {
     let adapters = net::adapters();
     println!("VPN: {}", vpn::connected(&adapters).unwrap_or("none".into()));
     let plain = Client::new(Duration::from_secs(5));
-    let Some(wifi) = net::physical_adapter(std::env::args().nth(2).as_deref()) else { return println!("No Wi-Fi or cable with a router was found.") };
+    let Some(wifi) = net::physical_adapter(std::env::args().nth(2).as_deref()) else {
+        return println!("No Wi-Fi or cable with a router was found.");
+    };
     let direct = Client { adapter: Some(wifi.clone()), ..plain.clone() };
     let mut seen = Vec::new();
     for (name, client) in [("Normal way", &plain), ("Past the VPN", &direct)] {
@@ -43,7 +45,10 @@ fn main() {
     if let Some(host) = host {
         let (host, port) = host.rsplit_once(':').map_or((host.as_str(), 80), |(h, p)| (h, p.parse().unwrap_or(80)));
         for (name, client) in [("Normal way", &plain), ("Past the VPN", &direct)] {
-            println!("{name}: {} your router", if client.reach(host, port).is_ok() { "reached" } else { "couldn't reach" });
+            println!(
+                "{name}: {} your router",
+                if client.reach(host, port).is_ok() { "reached" } else { "couldn't reach" }
+            );
         }
     }
 }

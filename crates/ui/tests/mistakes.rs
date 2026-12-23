@@ -93,7 +93,13 @@ fn mistakes_and_damage_do_no_harm() {
 
     // Editing with wrong values keeps the network as it was.
     let before = network();
-    let edits: [fn(&mut fortinet_ui::NetworkForm); 5] = [|f| f.session = "0".into(), |f| f.portal = "nope".into(), |f| f.extra = "novalue".into(), |f| f.name = "".into(), |f| f.certificate = "12".into()];
+    let edits: [fn(&mut fortinet_ui::NetworkForm); 5] = [
+        |f| f.session = "0".into(),
+        |f| f.portal = "nope".into(),
+        |f| f.extra = "novalue".into(),
+        |f| f.name = "".into(),
+        |f| f.certificate = "12".into(),
+    ];
     for edit in edits {
         ui.invoke_edit_network("Test".into());
         let mut form = ui.get_network();
@@ -138,7 +144,12 @@ fn mistakes_and_damage_do_no_harm() {
     // Impossible states from a damaged file, shown as if a watcher runs.
     let lock = store.lock().unwrap().unwrap();
     let most = u64::MAX;
-    for state in ["{".to_string(), format!("{{\"status\":\"online\",\"expires_at\":{most},\"logged_in_at\":{most}}}"), format!("{{\"status\":\"online\",\"expires_at\":{most},\"logged_in_at\":0}}"), format!("{{\"status\":\"{}\"}}", "x".repeat(50_000))] {
+    for state in [
+        "{".to_string(),
+        format!("{{\"status\":\"online\",\"expires_at\":{most},\"logged_in_at\":{most}}}"),
+        format!("{{\"status\":\"online\",\"expires_at\":{most},\"logged_in_at\":0}}"),
+        format!("{{\"status\":\"{}\"}}", "x".repeat(50_000)),
+    ] {
         std::fs::write(folder.path().join("state.json"), state).unwrap();
         ui.invoke_open_tab(Tab::Status);
         assert!(ui.get_status().running);
@@ -146,7 +157,11 @@ fn mistakes_and_damage_do_no_harm() {
     }
     let line = "INFO watcher/login";
     std::fs::write(folder.path().join("app.log"), format!("9999-01-01T00:00:00Z {line} future\n1970-01-01T00:00:00Z {line} past\n\u{0}\n2026-01-01T00:00:00Z {line} {}\n", "é".repeat(20_000))).unwrap();
-    std::fs::write(folder.path().join("health.json"), format!("{{\"internet\":{{\"health\":\"good\",\"detail\":\"{}\",\"since\":{most}}}}}", "é".repeat(20_000))).unwrap();
+    std::fs::write(
+        folder.path().join("health.json"),
+        format!("{{\"internet\":{{\"health\":\"good\",\"detail\":\"{}\",\"since\":{most}}}}}", "é".repeat(20_000)),
+    )
+    .unwrap();
     std::fs::write(folder.path().join("reports.json"), "{").unwrap();
     ui.invoke_open_tab(Tab::Activity);
     assert_eq!((ui.get_log().row_count(), ui.get_health().row_count()), (3, 10));
@@ -155,7 +170,8 @@ fn mistakes_and_damage_do_no_harm() {
 
     // Many networks with long names, odd window sizes and very fast clicking.
     let mut many = store.config().unwrap();
-    many.profiles.extend((0..200).map(|i| Profile::new(&format!("{i} {}", "長い名前😀".repeat(20)), "https://fw.example", "u")));
+    many.profiles
+        .extend((0..200).map(|i| Profile::new(&format!("{i} {}", "長い名前😀".repeat(20)), "https://fw.example", "u")));
     store.save_config(&many).unwrap();
     for (w, h) in [(1.0, 1.0), (200.0, 5000.0), (393.0, 800.0), (4000.0, 300.0), (940.0, 2000.0)] {
         ui.window().set_size(slint::LogicalSize::new(w, h));
@@ -179,7 +195,12 @@ fn mistakes_and_damage_do_no_harm() {
     for _ in 0..5 {
         ui.invoke_start_watcher();
     }
-    wait(&ui, "the watcher", |ui| ui.get_status().running || { ui.invoke_open_tab(Tab::Status); false });
+    wait(&ui, "the watcher", |ui| {
+        ui.get_status().running || {
+            ui.invoke_open_tab(Tab::Status);
+            false
+        }
+    });
     ui.invoke_open_tab(Tab::Networks);
     ui.invoke_remove_network("Test".into());
     assert_eq!((ui.get_error().as_str(), network(), saved("ui-mistakes-user2")), ("", None, None));

@@ -39,7 +39,8 @@ pub enum Part {
     Window,
 }
 
-const LEVELS: [(Level, &str); 4] = [(Level::Debug, "DEBUG"), (Level::Info, "INFO"), (Level::Warn, "WARN"), (Level::Error, "ERROR")];
+const LEVELS: [(Level, &str); 4] =
+    [(Level::Debug, "DEBUG"), (Level::Info, "INFO"), (Level::Warn, "WARN"), (Level::Error, "ERROR")];
 const PARTS: [(Part, &str); 11] = [
     (Part::App, "app"),
     (Part::Settings, "settings"),
@@ -124,7 +125,8 @@ pub fn write(folder: &Path, level: Level, part: Part, text: &str) {
     }
     let program = PROCESS.get().map_or("command", |(_, p)| p);
     let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(LONGEST).collect();
-    let line = format!("{} {} {program}/{} {}\n", stamp(crate::store::now()), level.name(), part.name(), redact(&text, &[]));
+    let line =
+        format!("{} {} {program}/{} {}\n", stamp(crate::store::now()), level.name(), part.name(), redact(&text, &[]));
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
         // One write for one line, because several programs can write at once.
         let _ = f.write_all(line.as_bytes());
@@ -148,7 +150,13 @@ pub fn parse(line: &str) -> Option<Entry> {
     let mut words = line.splitn(4, ' ');
     let (time, level, from, text) = (words.next()?, words.next()?, words.next()?, words.next()?);
     let (program, part) = from.split_once('/')?;
-    Some(Entry { time: read_stamp(time)?, level: value(&LEVELS, level)?, program: program.into(), part: value(&PARTS, part)?, text: text.into() })
+    Some(Entry {
+        time: read_stamp(time)?,
+        level: value(&LEVELS, level)?,
+        program: program.into(),
+        part: value(&PARTS, part)?,
+        text: text.into(),
+    })
 }
 
 /// Unix seconds as `2026-12-23T10:57:03Z`.
@@ -167,7 +175,9 @@ pub fn stamp(time: u64) -> String {
 
 pub fn read_stamp(text: &str) -> Option<u64> {
     let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
-    let numbers = |t: &str, by: char| t.split(by).map(|n| n.parse::<i64>().ok().filter(|n| (0..=9999).contains(n))).collect::<Option<Vec<_>>>();
+    let numbers = |t: &str, by: char| {
+        t.split(by).map(|n| n.parse::<i64>().ok().filter(|n| (0..=9999).contains(n))).collect::<Option<Vec<_>>>()
+    };
     let (d, t) = (numbers(date, '-')?, numbers(time, ':')?);
     let ([y, m, d], [h, min, s]) = (<[i64; 3]>::try_from(d).ok()?, <[i64; 3]>::try_from(t).ok()?);
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) || h > 23 || min > 59 || s > 60 {
@@ -186,14 +196,29 @@ mod tests {
 
     #[test]
     fn writes_and_reads_times() {
-        for (time, text) in [(0, "1970-01-01T00:00:00Z"), (951_782_400, "2000-02-29T00:00:00Z"), (1_798_023_423, "2026-12-23T10:57:03Z"), (4_107_542_399, "2100-02-28T23:59:59Z"), (4_107_542_400, "2100-03-01T00:00:00Z")] {
+        for (time, text) in [
+            (0, "1970-01-01T00:00:00Z"),
+            (951_782_400, "2000-02-29T00:00:00Z"),
+            (1_798_023_423, "2026-12-23T10:57:03Z"),
+            (4_107_542_399, "2100-02-28T23:59:59Z"),
+            (4_107_542_400, "2100-03-01T00:00:00Z"),
+        ] {
             assert_eq!(stamp(time), text);
             assert_eq!(read_stamp(text), Some(time));
         }
         for t in (0..200_000).map(|d| d * 86_399) {
             assert_eq!(read_stamp(&stamp(t)), Some(t));
         }
-        for bad in ["", "Z", "TZ", "2026-13-01T00:00:00Z", "2026-1T1Z", "1969-12-31T23:59:59Z", "99999999999999-1-1T0:0:0Z", "é-é-éTé:é:éZ"] {
+        for bad in [
+            "",
+            "Z",
+            "TZ",
+            "2026-13-01T00:00:00Z",
+            "2026-1T1Z",
+            "1969-12-31T23:59:59Z",
+            "99999999999999-1-1T0:0:0Z",
+            "é-é-éTé:é:éZ",
+        ] {
             assert_eq!(read_stamp(bad), None, "{bad}");
         }
         let _ = stamp(u64::MAX);
@@ -208,7 +233,10 @@ mod tests {
         write(f, Level::Debug, Part::Internet, "not asked for");
         let log = recent(f, 10);
         assert_eq!(log.len(), 2, "{log:?}");
-        assert_eq!((log[0].level, log[0].part, log[0].text.as_str()), (Level::Error, Part::Portal, "no form at https://fw/fgtauth?[removed] 5 lines"));
+        assert_eq!(
+            (log[0].level, log[0].part, log[0].text.as_str()),
+            (Level::Error, Part::Portal, "no form at https://fw/fgtauth?[removed] 5 lines")
+        );
         assert_eq!((log[1].text.as_str(), log[1].program.as_str()), ("started", "command"));
         assert_eq!(recent(f, 1).len(), 1);
     }

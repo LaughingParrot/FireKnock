@@ -23,7 +23,9 @@ pub fn portal(online: Arc<AtomicBool>, hidden: Arc<AtomicBool>, password: Arc<Mu
             let mut raw = Vec::new();
             let mut b = [0; 4096];
             // Headers and body can arrive separately.
-            while !raw.windows(4).any(|w| w == b"\r\n\r\n") || (raw.starts_with(b"POST") && !raw.windows(9).any(|w| w == b"password=")) {
+            while !raw.windows(4).any(|w| w == b"\r\n\r\n")
+                || (raw.starts_with(b"POST") && !raw.windows(9).any(|w| w == b"password="))
+            {
                 match c.read(&mut b) {
                     Ok(n) if n > 0 => raw.extend_from_slice(&b[..n]),
                     _ => break,
@@ -43,7 +45,9 @@ pub fn portal(online: Arc<AtomicBool>, hidden: Arc<AtomicBool>, password: Arc<Mu
             } else if request.starts_with("GET /keepalive?") {
                 online.store(true, Ordering::SeqCst);
                 "ok".into()
-            } else if request.starts_with("POST") && request.ends_with(&format!("password={}", password.lock().unwrap())) {
+            } else if request.starts_with("POST")
+                && request.ends_with(&format!("password={}", password.lock().unwrap()))
+            {
                 format!("<script>location=\"{u}/keepalive?77\"</script>")
             } else {
                 form.into()
@@ -69,7 +73,12 @@ pub fn wait(ui: &AppWindow, what: &str, ready: impl Fn(&AppWindow) -> bool + 'st
     while !met.get() && Instant::now() < end {
         slint::run_event_loop_until_quit().unwrap();
     }
-    assert!(met.get(), "waited too long for: {what}. Error shown: \"{}\". Status: {:?}", ui.get_error(), ui.get_status());
+    assert!(
+        met.get(),
+        "waited too long for: {what}. Error shown: \"{}\". Status: {:?}",
+        ui.get_error(),
+        ui.get_status()
+    );
 }
 
 /// The buttons and tabs with this label. The text inside a button has the

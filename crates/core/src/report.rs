@@ -91,17 +91,35 @@ pub fn headline(c: &Crash) -> String {
 
 /// A title and text the user can edit.
 pub fn draft(c: &Crash, config: &Config) -> (String, String) {
-    let short = |t: &str, n: usize| if t.chars().count() > n { t.chars().take(n).collect::<String>() + "…" } else { t.to_string() };
-    let title = clean(&format!("{}: {}", if c.kind == "problem" { "Problem" } else { "Crash" }, short(&c.message, 90)), config);
-    let mut facts = vec![("App version", c.version.clone()), ("System", c.system.clone()), ("Program", c.program.clone()), ("Kind", c.kind.clone()), ("Time", log::stamp(c.time)), ("Message", c.message.clone())];
+    let short = |t: &str, n: usize| {
+        if t.chars().count() > n { t.chars().take(n).collect::<String>() + "…" } else { t.to_string() }
+    };
+    let title =
+        clean(&format!("{}: {}", if c.kind == "problem" { "Problem" } else { "Crash" }, short(&c.message, 90)), config);
+    let mut facts = vec![
+        ("App version", c.version.clone()),
+        ("System", c.system.clone()),
+        ("Program", c.program.clone()),
+        ("Kind", c.kind.clone()),
+        ("Time", log::stamp(c.time)),
+        ("Message", c.message.clone()),
+    ];
     facts.extend([("Place", c.place.clone()), ("Doing", c.doing.clone()), ("Thread", c.thread.clone())]);
     let facts: Vec<_> = facts.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("- {k}: {v}")).collect();
-    let trace: Vec<_> = c.trace.lines().filter(|l| !l.trim().is_empty()).take(30).map(|l| short(l.trim_end(), 160)).collect();
+    let trace: Vec<_> =
+        c.trace.lines().filter(|l| !l.trim().is_empty()).take(30).map(|l| short(l.trim_end(), 160)).collect();
     let log: Vec<_> = c.log.lines().collect();
     // Shorten what matters least until the link is short enough.
     for (frames, lines) in [(30, 25), (20, 15), (12, 10), (6, 5), (0, 0)] {
-        let mut text = format!("**What happened**\n{}.\n\n**What I was doing**\n\n\n**Details**\n{}\n", headline(c), facts.join("\n"));
-        for (name, part) in [("Trace", &trace[..frames.min(trace.len())]), ("Log", &log.iter().map(|l| short(l, 200)).collect::<Vec<_>>()[log.len().saturating_sub(lines)..])] {
+        let mut text = format!(
+            "**What happened**\n{}.\n\n**What I was doing**\n\n\n**Details**\n{}\n",
+            headline(c),
+            facts.join("\n")
+        );
+        for (name, part) in [
+            ("Trace", &trace[..frames.min(trace.len())]),
+            ("Log", &log.iter().map(|l| short(l, 200)).collect::<Vec<_>>()[log.len().saturating_sub(lines)..]),
+        ] {
             if !part.is_empty() {
                 text += &format!("\n**{name}**\n```\n{}\n```\n", part.join("\n"));
             }
@@ -130,13 +148,15 @@ pub fn feedback(kind: Feedback, title: &str, text: &str, details: bool) -> (Stri
     };
     let mut text = text.trim().to_string();
     if details {
-        text += &format!("\n\n**Details**\n- App version: {}\n- System: {}\n", env!("CARGO_PKG_VERSION"), crash::system());
+        text +=
+            &format!("\n\n**Details**\n- App version: {}\n- System: {}\n", env!("CARGO_PKG_VERSION"), crash::system());
     }
     (format!("{word}: {}", title.trim()), text)
 }
 
 fn link(title: &str, text: &str) -> String {
-    let query = form_urlencoded::Serializer::new(String::new()).append_pair("title", title).append_pair("body", text).finish();
+    let query =
+        form_urlencoded::Serializer::new(String::new()).append_pair("title", title).append_pair("body", text).finish();
     format!("{REPOSITORY}/issues/new?{query}")
 }
 
@@ -238,7 +258,10 @@ fn is_address(text: &str) -> bool {
     let hardware = [':', '-'].iter().any(|by| text.split(*by).count() == 6 && text.split(*by).all(|p| p.len() == 2));
     let v4 = |t: &str| t.parse::<std::net::Ipv4Addr>().is_ok_and(|a| !a.is_unspecified() && !a.is_loopback());
     let v6 = text.contains("::") && text.contains(|c: char| c.is_ascii_digit()) || text.matches(':').count() == 7;
-    hardware || v4(text) || v4(without_port) || (v6 && text.parse::<std::net::Ipv6Addr>().is_ok_and(|a| !a.is_loopback()))
+    hardware
+        || v4(text)
+        || v4(without_port)
+        || (v6 && text.parse::<std::net::Ipv6Addr>().is_ok_and(|a| !a.is_loopback()))
 }
 
 #[cfg(test)]
@@ -253,7 +276,16 @@ mod tests {
     }
 
     fn sample(message: &str, time: u64) -> Crash {
-        Crash { kind: "panic".into(), time, program: "watcher".into(), version: "0.1.0".into(), system: "Windows 11".into(), message: message.into(), place: format!("a.rs:{message}"), ..Crash::default() }
+        Crash {
+            kind: "panic".into(),
+            time,
+            program: "watcher".into(),
+            version: "0.1.0".into(),
+            system: "Windows 11".into(),
+            message: message.into(),
+            place: format!("a.rs:{message}"),
+            ..Crash::default()
+        }
     }
 
     #[test]
@@ -261,10 +293,13 @@ mod tests {
         let text = "BITS Pilani rejected f2023 at https://fw.bits-pilani.ac.in:8090/fgtauth?0e05, fw.bits-pilani.ac.in, 172.24.3.254:8090 and fe80::1cd2, on Wi-Fi 2 (a4:83:e7:01:02:ff). \
             C:\\Users\\Rushil\\.cargo\\x.rs /home/rushil/x /Users/rushil/y https://other.example.edu:1003/x http://connectivitycheck.gstatic.com/generate_204 some message for me, home and Home";
         let out = clean(text, &config());
-        for secret in ["BITS", "f2023", "pilani", "0e05", "172.24", "fe80", "Wi-Fi 2", "a4:83", "ushil", "other.example"] {
+        for secret in
+            ["BITS", "f2023", "pilani", "0e05", "172.24", "fe80", "Wi-Fi 2", "a4:83", "ushil", "other.example"]
+        {
             assert!(!out.contains(secret), "{secret} is in {out}");
         }
-        for kept in ["connectivitycheck.gstatic.com", "some message for [username], home and [network]", ".cargo\\x.rs"] {
+        for kept in ["connectivitycheck.gstatic.com", "some message for [username], home and [network]", ".cargo\\x.rs"]
+        {
             assert!(out.contains(kept), "{kept} isn't in {out}");
         }
     }
@@ -301,13 +336,20 @@ mod tests {
 
     #[test]
     fn a_draft_always_fits_in_a_link() {
-        let long = Crash { trace: format!("{}\n", "ü".repeat(500)).repeat(100), log: format!("{}\n", "%&=?#".repeat(80)).repeat(100), ..sample(&"\u{1F600}".repeat(5000), 5) };
+        let long = Crash {
+            trace: format!("{}\n", "ü".repeat(500)).repeat(100),
+            log: format!("{}\n", "%&=?#".repeat(80)).repeat(100),
+            ..sample(&"\u{1F600}".repeat(5000), 5)
+        };
         for c in [sample("oops", 5), long, Crash::default()] {
             let (title, text) = draft(&c, &config());
             let (link, _) = issue_link(&title, &text);
             assert!(link.len() <= LONGEST_LINK, "{}", link.len());
             let url = Url::parse(&link).unwrap();
-            assert_eq!((url.host_str(), url.path()), (Some("github.com"), "/LaughingParrot/fortinet-auto-wifi-login/issues/new"));
+            assert_eq!(
+                (url.host_str(), url.path()),
+                (Some("github.com"), "/LaughingParrot/fortinet-auto-wifi-login/issues/new")
+            );
         }
         let (title, text) = draft(&sample("oops", 5), &config());
         let (link, cut) = issue_link(&title, &text);

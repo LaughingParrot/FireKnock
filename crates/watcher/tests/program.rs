@@ -38,7 +38,9 @@ impl Portal {
 
     fn answer(&self, mut c: std::net::TcpStream, url: &str) {
         let (mut raw, mut b) = (Vec::new(), [0; 8192]);
-        while !raw.windows(4).any(|w| w == b"\r\n\r\n") || (raw.starts_with(b"POST") && !raw.windows(9).any(|w| w == b"password=")) {
+        while !raw.windows(4).any(|w| w == b"\r\n\r\n")
+            || (raw.starts_with(b"POST") && !raw.windows(9).any(|w| w == b"password="))
+        {
             match c.read(&mut b) {
                 Ok(n) if n > 0 => raw.extend_from_slice(&b[..n]),
                 _ => break,
@@ -65,7 +67,11 @@ impl Portal {
                 std::thread::sleep(Duration::from_secs(30));
                 return;
             }
-            if request.ends_with(&format!("password={}", self.password.lock().unwrap())) { format!("<script>location=\"{url}/keepalive?s3cret\"</script>") } else { format!("authentication failed{form}") }
+            if request.ends_with(&format!("password={}", self.password.lock().unwrap())) {
+                format!("<script>location=\"{url}/keepalive?s3cret\"</script>")
+            } else {
+                format!("authentication failed{form}")
+            }
         } else {
             form.into()
         };
@@ -88,7 +94,14 @@ impl App {
         // A program started by another test could still hold a file that this one
         // writes, and then Linux refuses to start it. So cp writes it there.
         if cfg!(unix) {
-            assert!(Command::new("cp").arg(env!("CARGO_BIN_EXE_fortinet-watcher")).arg(&program).status().unwrap().success());
+            assert!(
+                Command::new("cp")
+                    .arg(env!("CARGO_BIN_EXE_fortinet-watcher"))
+                    .arg(&program)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
         } else {
             std::fs::copy(env!("CARGO_BIN_EXE_fortinet-watcher"), &program).unwrap();
         }
@@ -107,7 +120,8 @@ impl App {
         c
     }
     fn say(&self, args: &[&str], input: &str) -> (i32, String) {
-        let mut child = self.command(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut child =
+            self.command(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
         let Output { status, stdout, stderr } = child.wait_with_output().unwrap();
         let text = String::from_utf8_lossy(&stdout).into_owned() + &String::from_utf8_lossy(&stderr);
@@ -115,17 +129,27 @@ impl App {
         (status.code().unwrap_or(-1), text)
     }
     fn settings(&self, url: &str, more: &str) {
-        let text = format!("notifications = false\n[check]\nurl = \"{url}/check\"\n[timing]\ncheck_seconds = 5\nretry_seconds = [1]\ntimeout_seconds = 2\n[[profiles]]\nname = \"Test\"\nportal = \"{url}\"\nusername = \"crash-test-user\"\nallow_http = true\n{more}");
+        let text = format!(
+            "notifications = false\n[check]\nurl = \"{url}/check\"\n[timing]\ncheck_seconds = 5\nretry_seconds = [1]\ntimeout_seconds = 2\n[[profiles]]\nname = \"Test\"\nportal = \"{url}\"\nusername = \"crash-test-user\"\nallow_http = true\n{more}"
+        );
         std::fs::write(self.file("config.toml"), text).unwrap();
     }
     fn start(&mut self) {
-        let errors = std::fs::File::options().create(true).append(true).open(self.folder.path().join("errors.txt")).unwrap();
+        let errors =
+            std::fs::File::options().create(true).append(true).open(self.folder.path().join("errors.txt")).unwrap();
         let child = self.command(&["run"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(errors).spawn().unwrap();
         self.running.push(child);
     }
     fn start_to_crash(&mut self, how: &str) {
         let errors = std::fs::File::create(self.folder.path().join("expected.txt")).unwrap();
-        let child = self.command(&["run"]).env("FORTINET_TEST_CRASH", how).stdin(Stdio::null()).stdout(Stdio::null()).stderr(errors).spawn().unwrap();
+        let child = self
+            .command(&["run"])
+            .env("FORTINET_TEST_CRASH", how)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(errors)
+            .spawn()
+            .unwrap();
         self.running.push(child);
     }
     /// Ends the watcher the way a crash or the Task Manager does.
@@ -146,13 +170,23 @@ impl App {
         }
     }
     fn status(&self) -> String {
-        self.read("state.json").lines().find_map(|l| l.trim().strip_prefix("\"status\": \"")).unwrap_or_default().trim_end_matches("\",").to_string()
+        self.read("state.json")
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("\"status\": \""))
+            .unwrap_or_default()
+            .trim_end_matches("\",")
+            .to_string()
     }
     #[track_caller]
     fn wait(&self, what: &str, ready: impl Fn() -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
         while !ready() {
-            assert!(Instant::now() < end, "waited too long for {what}. Status: {}. Log:\n{}", self.read("state.json"), self.read("app.log"));
+            assert!(
+                Instant::now() < end,
+                "waited too long for {what}. Status: {}. Log:\n{}",
+                self.read("state.json"),
+                self.read("app.log")
+            );
             std::thread::sleep(Duration::from_millis(30));
         }
     }
@@ -187,7 +221,17 @@ fn ready(more: &str) -> (App, Arc<Portal>, String) {
 #[test]
 fn wrong_commands_are_explained() {
     let app = App::new();
-    for args in [&["fly"][..], &["add"], &["add", "x"], &["add", "a", "b", "c", "d"], &["set-password"], &["login"], &["run", "now"], &[""], &["--version"]] {
+    for args in [
+        &["fly"][..],
+        &["add"],
+        &["add", "x"],
+        &["add", "a", "b", "c", "d"],
+        &["set-password"],
+        &["login"],
+        &["run", "now"],
+        &[""],
+        &["--version"],
+    ] {
         let (code, text) = app.say(args, "");
         assert!(code == 1 && text.contains("unknown command"), "{args:?}: {code} {text}");
     }
@@ -221,7 +265,8 @@ fn wrong_commands_are_explained() {
 fn damaged_settings_are_kept_and_explained() {
     let app = App::new();
     std::fs::write(app.file("config.toml"), "[[profiles]]\nname = ").unwrap();
-    for args in [&["run"][..], &["login", "Test"], &["add", "A", "https://fw", "u"], &["remove", "Test"], &["diagnose"]] {
+    for args in [&["run"][..], &["login", "Test"], &["add", "A", "https://fw", "u"], &["remove", "Test"], &["diagnose"]]
+    {
         let (code, text) = app.say(args, "");
         assert!(code == 1 && text.contains("config.toml") && text.contains("line 2"), "{args:?}: {code} {text}");
     }
@@ -232,7 +277,12 @@ fn damaged_settings_are_kept_and_explained() {
 fn every_kind_of_crash_leaves_a_file() {
     let (_portal, url) = Portal::start("right");
     std::thread::scope(|t| {
-        for (how, kind, place, message) in [("panic", "panic", "crash.rs:", "index out of bounds"), ("fault", "fault", "", "memory it doesn't own"), ("overflow", "fault", "", if cfg!(windows) { "ran out of stack" } else { "" }), ("freeze", "freeze", "asking http", "no sign of life")] {
+        for (how, kind, place, message) in [
+            ("panic", "panic", "crash.rs:", "index out of bounds"),
+            ("fault", "fault", "", "memory it doesn't own"),
+            ("overflow", "fault", "", if cfg!(windows) { "ran out of stack" } else { "" }),
+            ("freeze", "freeze", "asking http", "no sign of life"),
+        ] {
             let url = &url;
             t.spawn(move || {
                 let mut app = App::new();
@@ -246,7 +296,11 @@ fn every_kind_of_crash_leaves_a_file() {
                 let all = crash::all(&data);
                 assert_eq!(all.len(), 1, "{how}: {all:?}");
                 let c = &all[0];
-                assert_eq!((c.kind.as_str(), c.program.as_str(), c.version.as_str()), (kind, "watcher", env!("CARGO_PKG_VERSION")), "{how}: {c:?}");
+                assert_eq!(
+                    (c.kind.as_str(), c.program.as_str(), c.version.as_str()),
+                    (kind, "watcher", env!("CARGO_PKG_VERSION")),
+                    "{how}: {c:?}"
+                );
                 assert!(c.place.contains(place) && c.message.contains(message) && !c.system.is_empty(), "{how}: {c:?}");
                 assert!(c.time.abs_diff(fortinet_core::store::now()) < 60, "{how}: {c:?}");
                 assert!(how == "freeze" || c.trace.lines().count() > 3, "{how}: {c:?}");
@@ -271,8 +325,18 @@ fn health_and_log_can_be_read() {
     app.start();
     app.wait("the health", || app.read("health.json").contains("isn't in your networks"));
     let (_, health) = app.say(&["health"], "");
-    for (part, state) in [("app", "good"), ("settings", "good"), ("internet", "attention"), ("portal", "attention"), ("storage", "good"), ("notifications", "idle")] {
-        assert!(health.lines().any(|l| l.split_whitespace().take(2).eq([part, state])), "{part} isn't {state} in {health}");
+    for (part, state) in [
+        ("app", "good"),
+        ("settings", "good"),
+        ("internet", "attention"),
+        ("portal", "attention"),
+        ("storage", "good"),
+        ("notifications", "idle"),
+    ] {
+        assert!(
+            health.lines().any(|l| l.split_whitespace().take(2).eq([part, state])),
+            "{part} isn't {state} in {health}"
+        );
     }
     let (_, log) = app.say(&["log"], "");
     assert!(log.contains("started version") && log.contains("GET http://127") && !log.contains("t0ken"), "{log}");
@@ -375,7 +439,11 @@ fn killed_while_sending_the_password() {
 fn damaged_files_do_not_stop_logins() {
     let (mut app, portal, _) = ready("");
     let most = u64::MAX;
-    for (state, vpn, request) in [("{", "[]", "x"), ("\0\0\0", "{\"vpns\":5}", ""), (&format!("{{\"status\":\"online\",\"expires_at\":{most},\"logged_in_at\":{most}}}"), "", "{}")] {
+    for (state, vpn, request) in [
+        ("{", "[]", "x"),
+        ("\0\0\0", "{\"vpns\":5}", ""),
+        (&format!("{{\"status\":\"online\",\"expires_at\":{most},\"logged_in_at\":{most}}}"), "", "{}"),
+    ] {
         portal.online.store(false, SeqCst);
         for (file, text) in [("state.json", state), ("vpn.json", vpn), ("vpn-request", request)] {
             std::fs::write(app.file(file), text).unwrap();
@@ -385,7 +453,11 @@ fn damaged_files_do_not_stop_logins() {
         app.kill();
     }
     // Still online, so no new login replaces the impossible times.
-    std::fs::write(app.file("state.json"), format!("{{\"status\":\"\",\"expires_at\":{most},\"logged_in_at\":{most}}}")).unwrap();
+    std::fs::write(
+        app.file("state.json"),
+        format!("{{\"status\":\"\",\"expires_at\":{most},\"logged_in_at\":{most}}}"),
+    )
+    .unwrap();
     app.start();
     app.wait("a normal start", || app.status() == "online");
     assert!(!app.read("state.json").contains(&most.to_string()));
@@ -397,7 +469,8 @@ fn a_restart_remembers_the_session() {
     let (mut app, portal, _) = ready("");
     app.start();
     app.wait("a login", || app.status() == "online");
-    let expires = |app: &App| app.read("state.json").lines().find(|l| l.contains("expires_at")).unwrap_or_default().to_string();
+    let expires =
+        |app: &App| app.read("state.json").lines().find(|l| l.contains("expires_at")).unwrap_or_default().to_string();
     let before = expires(&app);
     app.kill();
     app.start();
@@ -446,7 +519,13 @@ fn settings_that_change_while_running() {
 fn unusual_passwords() {
     let (app, portal, _) = ready("");
     // What a form sends for each password.
-    for (password, sent) in [("a", "a"), (" space both ends ", "+space+both+ends+"), ("&=%+?#", "%26%3D%25%2B%3F%23"), ("पासवर्ड😀", "%E0%A4%AA%E0%A4%BE%E0%A4%B8%E0%A4%B5%E0%A4%B0%E0%A5%8D%E0%A4%A1%F0%9F%98%80"), ("\"quoted\\'", "%22quoted%5C%27")] {
+    for (password, sent) in [
+        ("a", "a"),
+        (" space both ends ", "+space+both+ends+"),
+        ("&=%+?#", "%26%3D%25%2B%3F%23"),
+        ("पासवर्ड😀", "%E0%A4%AA%E0%A4%BE%E0%A4%B8%E0%A4%B5%E0%A4%B0%E0%A5%8D%E0%A4%A1%F0%9F%98%80"),
+        ("\"quoted\\'", "%22quoted%5C%27"),
+    ] {
         *portal.password.lock().unwrap() = sent.into();
         portal.online.store(false, SeqCst);
         assert_eq!(app.say(&["set-password", "Test"], &format!("{password}\r\n")).0, 0);
@@ -463,7 +542,9 @@ fn unusual_passwords() {
 #[test]
 fn networks_with_the_same_login_share_a_password() {
     let (app, portal, url) = ready("");
-    let more = format!("[[profiles]]\nname = \"Twin\"\nportal = \"{url}\"\nusername = \"crash-test-user\"\nallow_http = true\n");
+    let more = format!(
+        "[[profiles]]\nname = \"Twin\"\nportal = \"{url}\"\nusername = \"crash-test-user\"\nallow_http = true\n"
+    );
     app.settings(&url, &more);
     assert_eq!(app.say(&["remove", "Twin"], "").0, 0);
     assert_eq!(app.say(&["login", "Test"], "").0, 0, "removing one network took the other's password");

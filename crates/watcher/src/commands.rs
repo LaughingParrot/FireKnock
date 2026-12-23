@@ -69,7 +69,13 @@ pub fn login(store: &Store, name: &str) -> Result<(u8, String), String> {
             // The watcher starts from this. While one runs, the file is its own.
             if !store.watcher_running() {
                 let time = now();
-                let state = State { status: "online".into(), profile: Some(p.name.clone()), logged_in_at: Some(time), expires_at: Some(time + p.session_minutes * 60), ..State::default() };
+                let state = State {
+                    status: "online".into(),
+                    profile: Some(p.name.clone()),
+                    logged_in_at: Some(time),
+                    expires_at: Some(time + p.session_minutes * 60),
+                    ..State::default()
+                };
                 store.save_state(&state)?;
             }
             (0, format!("Logged in to {}.", p.name))
@@ -78,7 +84,10 @@ pub fn login(store: &Store, name: &str) -> Result<(u8, String), String> {
         Outcome::Network(e) => (12, format!("Couldn't reach the portal: {e}.")),
         Outcome::Unsupported(e) | Outcome::Unexpected(e) | Outcome::NoForm(e) => (13, format!("Couldn't log in: {e}.")),
     };
-    if answer.0 == 0 { store.info(Part::Login, &answer.1) } else { store.warn(Part::Login, &answer.1) }
+    if answer.0 == 0 {
+        store.info(Part::Login, &answer.1)
+    } else {
+        store.warn(Part::Login, &answer.1)
+    }
     Ok(answer)
 }
-

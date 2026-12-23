@@ -11,10 +11,10 @@ publish.workspace = true
 crate-type = ["cdylib"]
 
 [target."cfg(target_os = \"android\")".dependencies]
-fortinet-core = { version = "0.1.0", path = "../core" }
-fortinet-ui = { version = "0.1.0", path = "../ui" }
-fortinet-watcher = { version = "0.1.0", path = "../watcher" }
-libc = "0.2"
+fortinet-core.workspace = true
+fortinet-ui.workspace = true
+fortinet-watcher.workspace = true
+libc.workspace = true
 jni = "0.22.4"
-rustls-platform-verifier = "0.7.1"
-slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06"] }
+rustls-platform-verifier.workspace = true
+slint = { workspace = true, features = ["std", "compat-1-2", "backend-android-activity-06"] }

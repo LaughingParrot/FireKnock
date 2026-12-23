@@ -11,7 +11,15 @@ use fortinet_ui::{AppWindow, Kind, Look, Mark, Tab, Theme, connect};
 use slint::{ComponentHandle, Model};
 
 fn crashed(message: &str) -> Crash {
-    Crash { kind: "panic".into(), time: now(), program: "watcher".into(), message: message.into(), place: format!("{message}.rs:1:1"), trace: "0: a\n1: b".into(), ..Crash::default() }
+    Crash {
+        kind: "panic".into(),
+        time: now(),
+        program: "watcher".into(),
+        message: message.into(),
+        place: format!("{message}.rs:1:1"),
+        trace: "0: a\n1: b".into(),
+        ..Crash::default()
+    }
 }
 
 #[test]
@@ -93,7 +101,12 @@ fn the_user_decides_about_everything_that_is_sent() {
     ui.set_feedback_text("I can translate.".into());
     press(&ui, "Continue on GitHub");
     let (title, body) = opened();
-    assert!(title == "Contribution: Hindi & more?" && body.starts_with("I can translate.") && body.contains("System: Windows"), "{title} {body}");
+    assert!(
+        title == "Contribution: Hindi & more?"
+            && body.starts_with("I can translate.")
+            && body.contains("System: Windows"),
+        "{title} {body}"
+    );
     ui.set_feedback_details(false);
     ui.set_feedback_text("é".repeat(9000).into());
     press(&ui, "Continue on GitHub");

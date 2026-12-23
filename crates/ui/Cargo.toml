@@ -9,14 +9,14 @@ description = "A Fortinet captive portal auto login service"
 authors = ["Rushil Dharwal"]
 
 [dependencies]
-fortinet-core = { version = "0.1.0", path = "../core" }
-slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2"] }
-toml = "1.2.3"
-url = "2.5.9"
+fortinet-core.workspace = true
+slint = { workspace = true, features = ["std", "compat-1-2"] }
+toml.workspace = true
+url.workspace = true
 
 [target."cfg(not(target_os = \"android\"))".dependencies]
 auto-launch = "0.6.1"
-slint = { version = "1.19.1", default-features = false, features = ["backend-winit", "renderer-software", "accessibility", "system-tray", "unstable-winit-030"] }
+slint = { workspace = true, features = ["backend-winit", "renderer-software", "accessibility", "system-tray", "unstable-winit-030"] }
 webbrowser = "1.2.8"
 
 # Loads the font library when the app starts, so building needs no system packages.
@@ -24,7 +24,7 @@ webbrowser = "1.2.8"
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
 
 [target."cfg(target_os = \"android\")".dependencies]
-fortinet-watcher = { version = "0.1.0", path = "../watcher" }
+fortinet-watcher.workspace = true
 
 [build-dependencies]
 slint-build = "1.19.1"
@@ -35,7 +35,7 @@ winresource = "0.1"
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
 png = "0.18.1"
-tempfile = "3.27.0"
+tempfile.workspace = true
 
 # Installers: `cargo packager --release -p fortinet-ui`
 [package.metadata.packager]

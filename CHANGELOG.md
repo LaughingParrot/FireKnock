@@ -1,0 +1,18 @@
+# Changelog
+
+## Unreleased: 0.1.0
+
+A complete rewrite in Rust, now called FireKnock.
+
+- Logs in with plain web requests, without a browser.
+- Runs on Windows, macOS, Linux and Android.
+- Made for any standard Fortinet portal, with BITS Pilani as a preset.
+- Keeps passwords in the system's own password store.
+- Warns when a VPN blocks the login, and says what to change.
+- Has a window, a tray icon, a log, health checks and crash reports you can edit
+  before sending.
+
+## 1.0.1 and earlier
+
+The Python version, "Fortinet Auto WiFi-Login", for Windows and BITS Pilani only.
+See the [releases](https://github.com/LaughingParrot/fortinet-auto-wifi-login/releases).

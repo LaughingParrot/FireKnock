@@ -23,7 +23,10 @@ pub enum NetError {
     Timeout,
     Connect(String),
     /// The certificate isn't trusted. Holds its fingerprint so a user can approve it.
-    Certificate { fingerprint: String, reason: String },
+    Certificate {
+        fingerprint: String,
+        reason: String,
+    },
     Protocol(String),
 }
 
@@ -117,7 +120,13 @@ impl Client {
         result
     }
 
-    fn send_once(&self, method: &str, url: &Url, form: Option<&str>, cookies: &mut Cookies) -> Result<Response, NetError> {
+    fn send_once(
+        &self,
+        method: &str,
+        url: &Url,
+        form: Option<&str>,
+        cookies: &mut Cookies,
+    ) -> Result<Response, NetError> {
         let until = Instant::now() + self.timeout;
         let host = url.host_str().ok_or_else(|| NetError::Protocol("address has no host".into()))?;
         let port = url.port_or_known_default().unwrap_or(80);
@@ -166,7 +175,9 @@ impl Client {
     fn connect(&self, host: &str, port: u16, until: Instant) -> Result<(TcpStream, IpAddr), NetError> {
         let found = match self.address {
             Some(a) => vec![a],
-            None => net::resolve(host, self.adapter.as_ref(), self.timeout).map_err(|e| NetError::Dns(e.to_string()))?,
+            None => {
+                net::resolve(host, self.adapter.as_ref(), self.timeout).map_err(|e| NetError::Dns(e.to_string()))?
+            }
         };
         let mut last = NetError::Dns("host name not found".into());
         for ip in found.iter().copied().take(4) {
@@ -229,7 +240,15 @@ fn exchange(stream: &mut (impl Read + Write), request: &str) -> Result<Vec<u8>, 
             Ok(0) => return Ok(raw),
             Ok(n) => raw.extend_from_slice(&chunk[..n]),
             // Some portals drop the connection without ending it properly.
-            Err(e) if !raw.is_empty() && matches!(e.kind(), ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => return Ok(raw),
+            Err(e)
+                if !raw.is_empty()
+                    && matches!(
+                        e.kind(),
+                        ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                    ) =>
+            {
+                return Ok(raw);
+            }
             Err(e) => return Err(io_error(e)),
         }
         if raw.len() > MAX_HEAD + MAX_BODY {
@@ -282,7 +301,11 @@ fn read_one_head(raw: &[u8]) -> Result<Option<Head>, NetError> {
         httparse::Status::Partial => Ok(None),
         httparse::Status::Complete(length) => Ok(Some(Head {
             status: r.code.unwrap_or(0),
-            headers: r.headers.iter().map(|h| (h.name.to_string(), String::from_utf8_lossy(h.value).into_owned())).collect(),
+            headers: r
+                .headers
+                .iter()
+                .map(|h| (h.name.to_string(), String::from_utf8_lossy(h.value).into_owned()))
+                .collect(),
             length,
         })),
     }
@@ -315,7 +338,13 @@ fn parse(raw: &[u8], address: IpAddr, tls: Option<(String, String)>) -> Result<R
     } else if let Some(n) = head.content_length() {
         body = &body[..n.min(body.len())];
     }
-    Ok(Response { status: head.status, body: String::from_utf8_lossy(body).into_owned(), headers: head.headers, address, tls })
+    Ok(Response {
+        status: head.status,
+        body: String::from_utf8_lossy(body).into_owned(),
+        headers: head.headers,
+        address,
+        tls,
+    })
 }
 
 /// Joins a chunked body. The flag is true once the final chunk has arrived.
@@ -344,7 +373,8 @@ fn tls_connection(host: &str, verifier: Arc<Verifier>) -> Result<ClientConnectio
         .dangerous() // the name covers every custom verifier; ours is stricter, not looser
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
-    let name = ServerName::try_from(host.trim_matches(['[', ']']).to_string()).map_err(|e| NetError::Protocol(e.to_string()))?;
+    let name = ServerName::try_from(host.trim_matches(['[', ']']).to_string())
+        .map_err(|e| NetError::Protocol(e.to_string()))?;
     ClientConnection::new(Arc::new(config), name).map_err(tls)
 }
 
@@ -366,7 +396,8 @@ struct Verifier {
 
 impl Verifier {
     fn new(approved: Option<String>) -> Result<Self, NetError> {
-        let system = rustls_platform_verifier::Verifier::new(provider()).map_err(|e| NetError::Protocol(e.to_string()))?;
+        let system =
+            rustls_platform_verifier::Verifier::new(provider()).map_err(|e| NetError::Protocol(e.to_string()))?;
         Ok(Self { system, approved, seen: Mutex::default() })
     }
     fn seen(&self) -> String {
@@ -379,7 +410,14 @@ impl Verifier {
 }
 
 impl ServerCertVerifier for Verifier {
-    fn verify_server_cert(&self, cert: &CertificateDer, chain: &[CertificateDer], name: &ServerName, ocsp: &[u8], now: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
+    fn verify_server_cert(
+        &self,
+        cert: &CertificateDer,
+        chain: &[CertificateDer],
+        name: &ServerName,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
         let fingerprint: String = Sha256::digest(cert).iter().map(|b| format!("{b:02x}")).collect();
         let result = match &self.approved {
             Some(a) if a.eq_ignore_ascii_case(&fingerprint) => Ok(ServerCertVerified::assertion()),
@@ -389,10 +427,20 @@ impl ServerCertVerifier for Verifier {
         *self.seen.lock().unwrap() = (fingerprint, result.as_ref().err().map(ToString::to_string));
         result
     }
-    fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+    fn verify_tls12_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer,
+        d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
         self.system.verify_tls12_signature(m, c, d)
     }
-    fn verify_tls13_signature(&self, m: &[u8], c: &CertificateDer, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+    fn verify_tls13_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer,
+        d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
         self.system.verify_tls13_signature(m, c, d)
     }
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
@@ -442,7 +490,11 @@ mod tests {
             ("HTTP/1.1 200 OK\r\nContent-Length: -1\r\n\r\nhi", 200, "hi"),
             ("HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999\r\n\r\nhi", 200, "hi"),
             ("HTTP/1.1 204 No Content\r\nContent-Length: 5\r\n\r\nhello", 204, ""),
-            ("HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\nContent-Length: 1\r\n\r\n2;x=y\r\nhi\r\n0\r\n\r\n", 200, "hi"),
+            (
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\nContent-Length: 1\r\n\r\n2;x=y\r\nhi\r\n0\r\n\r\n",
+                200,
+                "hi",
+            ),
         ] {
             let r = read(raw.as_bytes()).unwrap();
             assert_eq!((r.status, r.body.as_str()), (status, body), "{raw}");
@@ -459,7 +511,8 @@ mod tests {
 
     #[test]
     fn damaged_replies_never_panic() {
-        let whole = b"HTTP/1.1 200 OK\r\nSet-Cookie: a=b; Path=/\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        let whole =
+            b"HTTP/1.1 200 OK\r\nSet-Cookie: a=b; Path=/\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
         for i in 0..whole.len() {
             for flip in 1..=255u8 {
                 let mut raw = whole.to_vec();

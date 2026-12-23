@@ -35,12 +35,13 @@ impl Schedule {
     pub fn online(&mut self, now: u64, c: &Config) {
         (self.failures, self.unexpected, self.checked) = (0, 0, now);
         let (slow, fast) = (c.timing.check_seconds, c.timing.near_expiry_seconds.min(c.timing.check_seconds));
-        self.next = now + match self.expires {
-            Some(e) if (e.saturating_sub(60)..=e.saturating_add(120)).contains(&now) => fast,
-            // Don't sleep past the start of the busy period.
-            Some(e) if now < e => slow.min((e - 60).saturating_sub(now)).max(1),
-            _ => slow,
-        };
+        self.next = now
+            + match self.expires {
+                Some(e) if (e.saturating_sub(60)..=e.saturating_add(120)).contains(&now) => fast,
+                // Don't sleep past the start of the busy period.
+                Some(e) if now < e => slow.min((e - 60).saturating_sub(now)).max(1),
+                _ => slow,
+            };
     }
 
     pub fn logged_in(&mut self, now: u64, session_minutes: u64, c: &Config) {

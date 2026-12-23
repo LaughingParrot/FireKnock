@@ -2,11 +2,11 @@
 
 use fortinet_core::config::Profile;
 use fortinet_core::http::{Cookies, NetError};
+use fortinet_core::store::{Store, duration, now};
+use fortinet_core::{crash, health, log, report};
 use fortinet_watcher::{commands, diagnose, watch};
 use std::io::{IsTerminal, Write};
 use std::process::{Command, ExitCode, Stdio};
-use fortinet_core::store::{Store, duration, now};
-use fortinet_core::{crash, health, log, report};
 
 const HELP: &str = "\
 FireKnock
@@ -29,7 +29,13 @@ struct Desktop;
 
 impl watch::Host for Desktop {
     fn notify(&self, title: &str, text: &str) -> Result<(), String> {
-        notify_rust::Notification::new().appname("FireKnock").summary(title).body(text).show().map(|_| ()).map_err(|e| e.to_string())
+        notify_rust::Notification::new()
+            .appname("FireKnock")
+            .summary(title)
+            .body(text)
+            .show()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
     fn open_window(&self) {
         open_window();
@@ -71,7 +77,8 @@ fn command(args: &[&str]) -> Result<(), String> {
     let store = Store::open()?;
     match args {
         ["add", "bits", username] => {
-            let mut p: Profile = toml::from_str(include_str!("../../../presets/bits-pilani.toml")).map_err(|e| e.to_string())?;
+            let mut p: Profile =
+                toml::from_str(include_str!("../../../presets/bits-pilani.toml")).map_err(|e| e.to_string())?;
             p.username = username.to_string();
             add(&store, p)
         }
@@ -98,7 +105,13 @@ fn command(args: &[&str]) -> Result<(), String> {
         }
         ["health"] => {
             for (part, c) in health::load(&store.dir) {
-                println!("{:<14} {:<10} for {:<12} {}", part.name(), format!("{:?}", c.health).to_lowercase(), duration(now().saturating_sub(c.since)), c.detail);
+                println!(
+                    "{:<14} {:<10} for {:<12} {}",
+                    part.name(),
+                    format!("{:?}", c.health).to_lowercase(),
+                    duration(now().saturating_sub(c.since)),
+                    c.detail
+                );
             }
             let waiting = report::pending(&store.dir).len();
             if waiting > 0 {
@@ -115,7 +128,9 @@ fn command(args: &[&str]) -> Result<(), String> {
         ["diagnose"] => {
             let mut config = store.config()?;
             if config.profiles.is_empty() {
-                config.profiles.push(toml::from_str(include_str!("../../../presets/bits-pilani.toml")).map_err(|e| e.to_string())?);
+                config.profiles.push(
+                    toml::from_str(include_str!("../../../presets/bits-pilani.toml")).map_err(|e| e.to_string())?,
+                );
             }
             let report = diagnose::report(&config);
             let path = format!("diagnose-{}.txt", now());
@@ -172,7 +187,10 @@ fn trust(store: &Store, name: &str) -> Result<(), String> {
         }
         Err(e) => return Err(e.to_string()),
     };
-    println!("Portal:      {}\nFingerprint: {fingerprint}\n\nApprove it only on the real network. If someone is imitating the portal,\nthey could read your password.", p.portal);
+    println!(
+        "Portal:      {}\nFingerprint: {fingerprint}\n\nApprove it only on the real network. If someone is imitating the portal,\nthey could read your password.",
+        p.portal
+    );
     print!("Type yes to approve: ");
     let _ = std::io::stdout().flush();
     let mut answer = String::new();
@@ -202,7 +220,10 @@ fn status(store: &Store) {
         println!("Detail: {}", s.detail);
     }
     if let Some(v) = s.vpn {
-        println!("VPN: {v}, portal {}", s.direct.map_or("not checked", |d| if d { "can be reached" } else { "blocked" }));
+        println!(
+            "VPN: {v}, portal {}",
+            s.direct.map_or("not checked", |d| if d { "can be reached" } else { "blocked" })
+        );
     }
     if let Some(p) = s.profile {
         println!("Network: {p}");

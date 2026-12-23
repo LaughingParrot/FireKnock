@@ -102,14 +102,19 @@ fn answer(mut c: TcpStream, mode: Mode, url: &str, state: &Mutex<State>) {
         s.requests.push(request.clone());
         s.online
     };
-    let page = |extra: &str, body: String| format!("HTTP/1.1 200 OK\r\n{extra}Content-Length: {}\r\n\r\n{body}", body.len());
+    let page =
+        |extra: &str, body: String| format!("HTTP/1.1 200 OK\r\n{extra}Content-Length: {}\r\n\r\n{body}", body.len());
     let form = |action: &str| {
-        format!(r#"<form action="{action}" method="post"><input type="hidden" name="4Tredir" value="http://x/?a=1&amp;b=2"><input type="hidden" name="magic" value="abc123"><input name="username"><input type="password" name="password"></form>"#)
+        format!(
+            r#"<form action="{action}" method="post"><input type="hidden" name="4Tredir" value="http://x/?a=1&amp;b=2"><input type="hidden" name="magic" value="abc123"><input name="username"><input type="password" name="password"></form>"#
+        )
     };
     let reply = match (request.starts_with("POST"), path.as_str()) {
         (false, "/generate_204") if online => "HTTP/1.1 204 No Content\r\n\r\n".into(),
         (false, "/generate_204") => match mode {
-            Mode::Redirect => format!("HTTP/1.1 302 Found\r\nLocation: {url}/fgtauth?abc123\r\nContent-Length: 0\r\n\r\n"),
+            Mode::Redirect => {
+                format!("HTTP/1.1 302 Found\r\nLocation: {url}/fgtauth?abc123\r\nContent-Length: 0\r\n\r\n")
+            }
             Mode::Garbage => page("", "<h1>Hotel Wi-Fi</h1>".into()),
             Mode::Silent => {
                 std::thread::sleep(Duration::from_secs(5));
@@ -126,7 +131,9 @@ fn answer(mut c: TcpStream, mode: Mode, url: &str, state: &Mutex<State>) {
         (false, "/fgtauth?abc123" | "/login?") => match mode {
             Mode::Stealing => page("", form("http://localhost:9/")),
             Mode::SendsAway => "HTTP/1.1 302 Found\r\nLocation: http://localhost:9/login\r\n\r\n".into(),
-            Mode::Saml => page("", "<form action=/remote/saml/login><input type=hidden name=SAMLRequest></form>".into()),
+            Mode::Saml => {
+                page("", "<form action=/remote/saml/login><input type=hidden name=SAMLRequest></form>".into())
+            }
             Mode::Garbage => page("", "<h1>Hotel Wi-Fi</h1>".into()),
             _ => page("Set-Cookie: sid=42; Path=/; HttpOnly\r\n", form("/")),
         },
@@ -134,7 +141,11 @@ fn answer(mut c: TcpStream, mode: Mode, url: &str, state: &Mutex<State>) {
             let body = request.split_once("\r\n\r\n").unwrap().1;
             let sent: Vec<_> = url::form_urlencoded::parse(body.as_bytes()).into_owned().collect();
             let field = |k: &str| sent.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
-            let ok = field("magic") == Some("abc123") && field("username") == Some("student01") && field("password") == Some(PASSWORD) && field("4Tredir") == Some("http://x/?a=1&b=2") && request.contains("Cookie: sid=42\r\n");
+            let ok = field("magic") == Some("abc123")
+                && field("username") == Some("student01")
+                && field("password") == Some(PASSWORD)
+                && field("4Tredir") == Some("http://x/?a=1&b=2")
+                && request.contains("Cookie: sid=42\r\n");
             if !ok {
                 page("", format!("<h2>Firewall authentication failed. Please try again.</h2>{}", form("/")))
             } else if mode == Mode::NoKeepalive {
@@ -196,7 +207,10 @@ fn nothing_is_sent_when_the_login_leads_elsewhere() {
 fn nothing_is_sent_to_a_portal_the_user_did_not_approve() {
     let (approved, other) = (Fake::start(Mode::Script), Fake::start(Mode::Script));
     let link = Url::parse(&format!("{}/fgtauth?abc123", other.url)).unwrap();
-    assert!(matches!(log_in(&client(), &approved.check(), &approved.profile(), PASSWORD, Some(&link)), Outcome::Unsupported(_)));
+    assert!(matches!(
+        log_in(&client(), &approved.check(), &approved.profile(), PASSWORD, Some(&link)),
+        Outcome::Unsupported(_)
+    ));
     assert!(other.state.lock().unwrap().requests.is_empty());
 }
 
@@ -257,7 +271,9 @@ fn only_the_approved_certificate_is_trusted() {
     let (url, seen) = tls_server();
     let get = |certificate: Option<String>| Client { certificate, ..client() }.get(&url, &mut Cookies::default());
 
-    let Err(NetError::Certificate { fingerprint, .. }) = get(None) else { panic!("an unknown certificate was trusted") };
+    let Err(NetError::Certificate { fingerprint, .. }) = get(None) else {
+        panic!("an unknown certificate was trusted")
+    };
     assert_eq!(fingerprint.len(), 64);
     assert!(matches!(get(Some("0".repeat(64))), Err(NetError::Certificate { .. })));
     assert!(seen.lock().unwrap().is_empty(), "a request was sent before the certificate was checked");
@@ -335,19 +351,30 @@ fn works_over_ipv6() {
     let r = client().get(&Url::parse(&format!("http://[::1]:{port}/a?b")).unwrap(), &mut Cookies::default()).unwrap();
     assert_eq!(r.body, "six");
     let request = server.join().unwrap();
-    assert!(request.starts_with("GET /a?b HTTP/1.1\r\n") && request.contains(&format!("Host: [::1]:{port}\r\n")), "{request}");
+    assert!(
+        request.starts_with("GET /a?b HTTP/1.1\r\n") && request.contains(&format!("Host: [::1]:{port}\r\n")),
+        "{request}"
+    );
 }
 
 #[test]
 fn a_check_website_with_its_own_rules() {
     let (url, _) = canned(vec![("GET /text", ok("All good")), ("GET /500", "HTTP/1.1 500 No\r\n\r\n".into())]);
-    let ask = |path: &str, status, text: Option<&str>| check_online(&client(), &Check { url: format!("{url}{path}"), status, text: text.map(Into::into), direct: true });
+    let ask = |path: &str, status, text: Option<&str>| {
+        check_online(
+            &client(),
+            &Check { url: format!("{url}{path}"), status, text: text.map(Into::into), direct: true },
+        )
+    };
     assert_eq!(ask("text", 200, None), Online::Yes);
     assert_eq!(ask("text", 200, Some("good")), Online::Yes);
     assert!(matches!(ask("text", 200, Some("bad")), Online::Unclear(_)));
     assert!(matches!(ask("text", 204, None), Online::Unclear(_)));
     assert!(matches!(ask("500", 204, None), Online::Unclear(e) if e.contains("500")));
-    assert!(matches!(check_online(&client(), &Check { url: "nonsense".into(), ..Check::default() }), Online::Unclear(_)));
+    assert!(matches!(
+        check_online(&client(), &Check { url: "nonsense".into(), ..Check::default() }),
+        Online::Unclear(_)
+    ));
 }
 
 #[test]
@@ -365,13 +392,21 @@ fn the_portal_dies_after_the_password() {
     assert!(matches!(outcome, Outcome::Network(_)), "{outcome:?}");
     assert_eq!(seen.iter().filter(|r| r.starts_with("POST")).count(), 1);
     // The keepalive page that starts the session fails.
-    let (outcome, _) = attempt(vec![("GET /login", ok(FORM)), ("POST", ok("<script>location='BASE/keepalive?1'</script>"))], |_| {});
+    let (outcome, _) =
+        attempt(vec![("GET /login", ok(FORM)), ("POST", ok("<script>location='BASE/keepalive?1'</script>"))], |_| {});
     assert!(matches!(outcome, Outcome::Network(_)), "{outcome:?}");
 }
 
 #[test]
 fn a_keepalive_link_elsewhere_is_not_opened() {
-    let (outcome, seen) = attempt(vec![("GET /login", ok(FORM)), ("POST", ok("<script>location='http://localhost:9/keepalive?1'</script>")), ("GET /204", ok("no"))], |_| {});
+    let (outcome, seen) = attempt(
+        vec![
+            ("GET /login", ok(FORM)),
+            ("POST", ok("<script>location='http://localhost:9/keepalive?1'</script>")),
+            ("GET /204", ok("no")),
+        ],
+        |_| {},
+    );
     assert!(matches!(outcome, Outcome::Unexpected(_)), "{outcome:?}");
     assert!(!seen.iter().any(|r| r.contains("keepalive")));
 }
@@ -396,11 +431,17 @@ fn chosen_field_names_and_extra_fields_are_sent() {
         }
         vec![]
     });
-    let mut p = Profile { allow_http: true, user_field: Some("u ser".into()), password_field: Some("code".into()), ..Profile::new("Test", &url, "zoë&a=b") };
+    let mut p = Profile {
+        allow_http: true,
+        user_field: Some("u ser".into()),
+        password_field: Some("code".into()),
+        ..Profile::new("Test", &url, "zoë&a=b")
+    };
     p.extra_fields = [("zone".into(), "a;b\r\nX: y".into()), ("code".into(), "must lose".into())].into();
     let _ = log_in(&client(), &Check { url: format!("{url}/204"), ..Check::default() }, &p, "", None);
     let sent = server.join().unwrap();
-    let has = |k: &str, v: &str| sent.iter().filter(|(a, _)| a == k).map(|(_, b)| b.as_str()).collect::<Vec<_>>() == [v];
+    let has =
+        |k: &str, v: &str| sent.iter().filter(|(a, _)| a == k).map(|(_, b)| b.as_str()).collect::<Vec<_>>() == [v];
     assert!(has("u ser", "zoë&a=b") && has("code", "") && has("zone", "a;b\r\nX: y") && has("magic", "1"), "{sent:?}");
 }
 

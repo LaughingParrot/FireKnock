@@ -17,7 +17,14 @@ impl Host for User {
 }
 
 fn crashed(program: &str, message: &str, time: u64) -> Crash {
-    Crash { kind: "panic".into(), time, program: program.into(), message: message.into(), place: message.into(), ..Crash::default() }
+    Crash {
+        kind: "panic".into(),
+        time,
+        program: program.into(),
+        message: message.into(),
+        place: message.into(),
+        ..Crash::default()
+    }
 }
 
 /// What the user is told while the watcher runs and `meanwhile` happens.
@@ -59,7 +66,10 @@ fn an_earlier_crash_is_mentioned_once() {
     crash::save(&store.dir, crashed("watcher", "a", now() - 9));
     let told = run(&store, || crash::save(&store.dir, crashed("window", "b", now())));
     assert_eq!(told.len(), 2, "{told:?}");
-    assert!(told[0].starts_with("Automatic login closed unexpectedly") && told[1].starts_with("The window closed unexpectedly"));
+    assert!(
+        told[0].starts_with("Automatic login closed unexpectedly")
+            && told[1].starts_with("The window closed unexpectedly")
+    );
     assert!(told[0].contains("Nothing is sent by itself"));
     assert!(run(&store, || ()).is_empty(), "told again");
 
