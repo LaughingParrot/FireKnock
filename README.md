@@ -16,9 +16,11 @@ preset.
   idle.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/status-dark.png">
-  <img src="docs/images/status-light.png" alt="The Status page: online, with 2 hours 48 minutes until the next login">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.gif">
+  <img src="docs/images/demo-light.gif" alt="Setting up a network: the app finds the portal, shows its certificate, tests the login and then shows the time left">
 </picture>
+
+This is the real app on Windows with a simulated portal. Long waits are shortened.
 
 > **Not yet tested on a real Fortinet portal.** So far, logins have been tested only
 > against a simulated portal, on Windows and in an Android emulator. On Ubuntu and
@@ -26,13 +28,7 @@ preset.
 > window or the tray icon there. It hasn't run on a real phone either. See the
 > [design](docs/design.md).
 
-## See it work
-
-Finding the portal, testing the login and staying online:
-
-![Setting up a network: the app finds the portal, shows its certificate, tests the login and then shows the time left](docs/images/demo.gif)
-
-This is the real app on Windows with a simulated portal. Long waits are shortened.
+## More pictures
 
 **On a phone**
 
