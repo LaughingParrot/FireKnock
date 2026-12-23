@@ -214,6 +214,11 @@ macOS and `SO_BINDTODEVICE` on Linux. Only the app's own requests are affected.
 Decided by the project owner: warn, ask for an exception, continue if it is
 added, otherwise stop for that VPN and say so.
 
+A portal that can't be reached proves nothing on another network, such as at
+home. So a silent failure counts only where a login has worked before, which the
+app recognises by the router. A connection refused by the device itself also
+counts while the internet is down.
+
 1. **Confirm.** Repeat the check twice, a few seconds apart, so one lost
    connection doesn't raise a warning.
 2. **Warn and ask.** Notify the user and open the window once, showing the VPN's
@@ -222,8 +227,8 @@ added, otherwise stop for that VPN and say so.
 3. **Exception works.** When the portal becomes reachable, mark this VPN as
    Allowed, notify the user and carry on. Accept either the direct or the normal
    route, because VPNs implement exceptions differently.
-4. **No exception.** If the user declines, or the session expires while still
-   blocked, mark this VPN as Not supported, stop login attempts and notify once:
+4. **No exception.** If the user declines, or the session has expired and 2 minutes
+   have passed since asking, mark this VPN as Not supported, stop login attempts and notify once:
    "Automatic login won't work while <VPN> is connected."
 
 | VPN state | Login attempts | Portal check |

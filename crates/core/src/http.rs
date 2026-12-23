@@ -97,6 +97,11 @@ impl Client {
         self.send("POST", url, Some(form), cookies)
     }
 
+    /// Opens and closes a connection, sending nothing. Returns the address used.
+    pub fn reach(&self, host: &str, port: u16) -> Result<IpAddr, NetError> {
+        self.connect(host, port, Instant::now() + self.timeout).map(|(_, ip)| ip)
+    }
+
     fn send(&self, method: &str, url: &Url, form: Option<&str>, cookies: &mut Cookies) -> Result<Response, NetError> {
         let until = Instant::now() + self.timeout;
         let host = url.host_str().ok_or_else(|| NetError::Protocol("address has no host".into()))?;

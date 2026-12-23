@@ -1,9 +1,10 @@
-import { Theme, Title, Note, Btn, Switch, Field, Panel, Row, Banner, Busy, Page } from "parts.slint";
+import { Theme, Title, Note, Btn, Switch, Field, Panel, Row, Banner, Busy, Page, CopyRow } from "parts.slint";
 
-export enum Tab { status, networks, settings, log, edit, setup }
+export enum Tab { status, networks, vpns, settings, log, edit, setup }
 export enum Step { find, busy, confirm, sign-in, done }
 
 export struct Network { name: string, portal: string, enabled: bool }
+export struct VpnRow { vpn: string, portal: string, note: string }
 export struct LogLine { when: string, text: string }
 
 export struct StatusView {
@@ -20,12 +21,22 @@ export struct StatusView {
     paused: bool,
     internet: string,
     portal: string,
+    // Empty without a VPN.
+    vpn: string,
+    direct: string,
+    // Set when the VPN blocks a portal.
+    vpn-portal: string,
+    vpn-host: string,
+    vpn-ip: string,
+    vpn-port: string,
+    vpn-waiting: bool,
 }
 
 export struct SettingsForm {
     check-url: string, check-status: string, check-text: string,
     check-seconds: string, near-seconds: string, timeout: string, retry: string,
     rejected: string, unexpected: string, notifications: bool,
+    vpn-minutes: string, direct: bool,
 }
 
 export struct NetworkForm {
@@ -78,6 +89,7 @@ export component AppWindow inherits Window {
     in property <StatusView> status;
     in property <[Network]> networks;
     in property <[LogLine]> log;
+    in property <[VpnRow]> vpns;
     in-out property <SettingsForm> settings;
     in-out property <NetworkForm> network;
     in-out property <Found> found;
@@ -95,6 +107,8 @@ export component AppWindow inherits Window {
 
     callback open-tab(Tab);
     callback login-now;
+    // 0 checks again, 1 stops using it, 2 forgets it.
+    callback vpn-action(int, string, string);
     callback set-paused(bool);
     callback start-watcher;
     callback save-password(string);
@@ -126,6 +140,7 @@ export component AppWindow inherits Window {
                 alignment: start;
                 Tab-button { text: "Status"; active: tab == Tab.status; clicked => { open-tab(Tab.status); } }
                 Tab-button { text: "Networks"; active: tab == Tab.networks || tab == Tab.edit; clicked => { open-tab(Tab.networks); } }
+                Tab-button { text: "VPNs"; active: tab == Tab.vpns; clicked => { open-tab(Tab.vpns); } }
                 Tab-button { text: "Settings"; active: tab == Tab.settings; clicked => { open-tab(Tab.settings); } }
                 Tab-button { text: "Log"; active: tab == Tab.log; clicked => { open-tab(Tab.log); } }
             }
@@ -137,17 +152,29 @@ export component AppWindow inherits Window {
                 Note { text: status.line; }
             }
             if status.problem != "": Banner { title: status.problem; text: status.problem-text; }
+            if status.vpn-portal != "": Panel {
+                CopyRow { label: "Address"; text: status.vpn-host; }
+                if status.vpn-ip != "": CopyRow { label: "IP address"; text: status.vpn-ip; }
+                CopyRow { label: "Port"; text: status.vpn-port; }
+            }
+            if status.vpn-portal != "": HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                Btn { text: status.vpn-waiting ? "I've added it, check again" : "Check again"; primary: true; clicked => { vpn-action(0, status.vpn, status.vpn-portal); } }
+                if status.vpn-waiting: Btn { text: "Don't use with this VPN"; clicked => { vpn-action(1, status.vpn, status.vpn-portal); } }
+            }
+            if status.vpn-portal != "" && saved != "": Note { text: saved; }
             if status.needs-password: VerticalLayout {
                 spacing: 14px;
                 new-password := Field { label: "New password"; password: true; accepted => { save-password(self.text); self.text = ""; } }
                 HorizontalLayout { alignment: start; Btn { text: "Save and log in"; primary: true; clicked => { save-password(new-password.text); new-password.text = ""; } } }
             }
-            if !status.needs-password: VerticalLayout {
+            if !status.needs-password && status.vpn-portal == "": VerticalLayout {
                 spacing: 6px;
                 Text { text: status.big; color: white; font-size: 76px; font-weight: 300; letter-spacing: -1.5px; accessible-role: text; accessible-label: status.big + " " + status.caption; }
                 Note { text: status.caption; }
             }
-            if status.left >= 0 && !status.needs-password: Rectangle {
+            if status.left >= 0 && !status.needs-password && status.vpn-portal == "": Rectangle {
                 height: 12px;
                 border-radius: 6px;
                 background: Theme.raised;
@@ -156,6 +183,8 @@ export component AppWindow inherits Window {
             Panel {
                 Row { label: "Internet"; value: status.internet; }
                 Row { label: "Portal"; value: status.portal; }
+                if status.vpn != "": Row { label: "VPN"; value: status.vpn; }
+                if status.vpn != "": Row { label: "Direct access to the portal"; value: status.direct; }
                 Row { label: "Automatic login"; value: status.paused ? "Paused" : status.running ? "Running" : "Not running"; last: true; }
             }
             if !status.needs-password: HorizontalLayout {
@@ -182,6 +211,21 @@ export component AppWindow inherits Window {
                 }
             }
             HorizontalLayout { alignment: start; Btn { text: "Add a network"; primary: true; clicked => { add-network(); } } }
+        }
+
+        if tab == Tab.vpns: Page {
+            Title { text: "VPNs"; }
+            Note { text: "Logins go straight through your Wi-Fi, past the VPN. Some VPNs block this until you add the portal to their exceptions."; }
+            if error != "": Banner { text: error; }
+            if vpns.length == 0: Note { text: "No VPN has been seen on your networks yet."; }
+            if vpns.length > 0: Panel {
+                for v[i] in vpns: Row {
+                    label: v.vpn;
+                    note: v.note;
+                    last: i == vpns.length - 1;
+                    Btn { text: "Reset"; accessible-label: "Reset " + v.vpn; clicked => { vpn-action(2, v.vpn, v.portal); } }
+                }
+            }
         }
 
         if tab == Tab.edit: Page {
@@ -240,6 +284,15 @@ export component AppWindow inherits Window {
                 Field { label: "Request timeout in seconds"; text <=> settings.timeout; }
                 Field { label: "Waits after network errors, in seconds"; text <=> settings.retry; }
                 Field { label: "Unknown pages before stopping"; text <=> settings.unexpected; }
+                Field { label: "Minutes between checks past a VPN"; text <=> settings.vpn-minutes; }
+                Panel {
+                    Row {
+                        label: "Ask the check website past a VPN";
+                        note: "Only when the VPN hides the login page. The website then sees your normal IP address.";
+                        last: true;
+                        Switch { label: "Ask the check website past a VPN"; checked: settings.direct; toggled(on) => { settings.direct = on; } }
+                    }
+                }
             }
             HorizontalLayout {
                 alignment: start;

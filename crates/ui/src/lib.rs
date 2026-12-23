@@ -7,10 +7,11 @@ slint::include_modules!();
 
 use fortinet_core::config::{Config, Profile};
 use fortinet_core::http::{Client, Cookies, NetError};
-use fortinet_core::login::{Online, check_online};
+use fortinet_core::login::Online;
 use fortinet_core::portal::parse_form;
-use fortinet_core::store::{Store, duration, now};
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel, Weak};
+use fortinet_core::store::{Store, VpnAction, VpnRequest, duration, now};
+use fortinet_core::vpn;
+use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -67,7 +68,14 @@ fn refresh(ui: &AppWindow, store: &Store) {
     match ui.get_tab() {
         Tab::Status => {
             let config = store.config().unwrap_or_default();
-            ui.set_status(forms::status(&config, store.state().as_ref(), store.watcher_running(), store.paused(), now()));
+            ui.set_status(forms::status(&config, store.state().as_ref(), &store.memory(), store.watcher_running(), store.paused(), now()));
+        }
+        Tab::Vpns => {
+            let list = forms::vpns(&store.config().unwrap_or_default(), &store.memory());
+            // Redrawing an unchanged list would take the focus off its buttons.
+            if ui.get_vpns().iter().collect::<Vec<_>>() != list {
+                ui.set_vpns(ModelRc::new(VecModel::from(list)));
+            }
         }
         Tab::Log => {
             let time = now();
@@ -156,7 +164,12 @@ fn look_at(ui: &AppWindow, store: &Store, portal: Url) {
         ui,
         move || {
             let config = store.config().unwrap_or_default();
-            inspect(&config, &portal, Client::new(Duration::from_secs(config.timing.timeout_seconds)))
+            let client = Client::new(Duration::from_secs(config.timing.timeout_seconds));
+            let mut p = Profile::new("", &portal.origin().ascii_serialization(), "");
+            p.allow_http = true; // this only looks, and the window warns about it
+            // Past a VPN if there is one, as the login itself will go.
+            let route = vpn::connected(&fortinet_core::net::adapters()).and_then(|_| vpn::probe(&p, None).ok());
+            inspect(&config, &portal, route.map_or(client.clone(), |r| r.client(&client)))
         },
         |ui, found| {
             ui.set_found(found);
@@ -221,6 +234,22 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
     on!(on_open_tab, |ui, store, tab| open_tab(&ui, &store, tab));
     on!(on_login_now, |ui, store| report(&ui, store.request_login(), |()| ()));
     on!(on_set_paused, |ui, store, on| report(&ui, store.set_paused(on), |()| refresh(&ui, &store)));
+    on!(on_vpn_action, |ui, store, action, name, portal| {
+        let r = VpnRequest { action: [VpnAction::CheckAgain, VpnAction::DontUse, VpnAction::Forget][action as usize], vpn: name.into(), portal: portal.into() };
+        let result = if store.watcher_running() {
+            store.request_vpn(&r)
+        } else {
+            // Only "Reset" can be pressed while nothing is running.
+            let mut memory = store.memory();
+            memory.forget(&r.vpn, &r.portal);
+            store.save_memory(&memory)
+        };
+        report(&ui, result, |()| {
+            if r.action == VpnAction::CheckAgain {
+                ui.set_saved("Checking. This message goes away once the portal can be reached.".into());
+            }
+        });
+    });
     on!(on_start_watcher, |ui, store| {
         let result = store.set_paused(false).and_then(|()| watcher::start());
         report(&ui, result, |()| refresh(&ui, &store));
@@ -280,7 +309,7 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
             &ui,
             move || {
                 let c = s.config().unwrap_or_default();
-                check_online(&Client::new(Duration::from_secs(c.timing.timeout_seconds)), &c.check)
+                vpn::find_portal(&Client::new(Duration::from_secs(c.timing.timeout_seconds)), &c.check)
             },
             move |ui, online| match online {
                 Online::Portal(link) => match forms::portal_address(link.as_str()) {

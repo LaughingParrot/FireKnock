@@ -5,7 +5,7 @@ mod watch;
 use fortinet_core::config::{Config, Profile};
 use fortinet_core::http::{Cookies, NetError};
 use fortinet_core::login::{Outcome, log_in};
-use fortinet_core::credentials;
+use fortinet_core::{credentials, net, vpn};
 use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
 use fortinet_core::store::{Store, duration, now};
@@ -170,7 +170,7 @@ fn login(store: &Store, name: &str) -> Result<u8, String> {
     let (config, p) = find(store, name)?;
     let password = credentials::load(&p)?.ok_or("no password is saved. Use set-password first")?;
     let client = watch::client(&config);
-    let link = match fortinet_core::login::check_online(&client, &config.check) {
+    let link = match vpn::find_portal(&client, &config.check) {
         fortinet_core::login::Online::Yes => {
             println!("Already online.");
             return Ok(10);
@@ -178,11 +178,20 @@ fn login(store: &Store, name: &str) -> Result<u8, String> {
         fortinet_core::login::Online::Portal(l) => Some(l),
         _ => None,
     };
-    let (code, text) = match log_in(&client, &config.check, &p, &password, link.as_ref()) {
-        Outcome::LoggedIn(_) => (0, format!("Logged in to {}.", p.name)),
+    let outcome = if vpn::connected(&net::adapters()).is_some() {
+        let saved = store.memory().addresses.get(&p.portal).copied();
+        vpn::log_in_past(&client, &config, &p, &password, link.as_ref(), saved)
+    } else {
+        log_in(&client, &config.check, &p, &password, link.as_ref())
+    };
+    let (code, text) = match outcome {
+        Outcome::LoggedIn(_) => {
+            vpn::remember(store, &p);
+            (0, format!("Logged in to {}.", p.name))
+        }
         Outcome::Rejected => (11, "The portal rejected your username or password.".into()),
         Outcome::Network(e) => (12, format!("Couldn't reach the portal: {e}.")),
-        Outcome::Unsupported(e) | Outcome::Unexpected(e) => (13, format!("Couldn't log in: {e}.")),
+        Outcome::Unsupported(e) | Outcome::Unexpected(e) | Outcome::NoForm(e) => (13, format!("Couldn't log in: {e}.")),
     };
     println!("{text}");
     Ok(code)
@@ -200,6 +209,9 @@ fn status(store: &Store) {
     println!("Status: {}", s.status);
     if !s.detail.is_empty() {
         println!("Detail: {}", s.detail);
+    }
+    if let Some(v) = s.vpn {
+        println!("VPN: {v}, portal {}", s.direct.map_or("not checked", |d| if d { "can be reached" } else { "blocked" }));
     }
     if let Some(p) = s.profile {
         println!("Network: {p}");

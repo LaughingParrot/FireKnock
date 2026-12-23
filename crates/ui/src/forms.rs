@@ -1,5 +1,6 @@
 //! Turns settings and state into what the window shows, and back.
-use crate::{NetworkForm, SettingsForm, StatusView};
+use crate::{NetworkForm, SettingsForm, StatusView, VpnRow};
+use fortinet_core::vpn::{Memory, Permission};
 use fortinet_core::config::{Config, Profile};
 use fortinet_core::store::{State, duration};
 use slint::SharedString;
@@ -25,6 +26,8 @@ pub fn settings(c: &Config) -> SettingsForm {
         retry: list.join(", ").into(),
         rejected: c.stop_after_rejected.to_string().into(),
         unexpected: c.stop_after_unexpected.to_string().into(),
+        vpn_minutes: c.timing.vpn_check_minutes.to_string().into(),
+        direct: c.check.direct,
         notifications: c.notifications,
     }
 }
@@ -41,6 +44,8 @@ pub fn apply_settings(c: &mut Config, f: &SettingsForm) -> Result<(), String> {
     new.timing.retry_seconds = f.retry.split(',').map(|n| number(n, "Each wait")).collect::<Result<_, _>>()?;
     new.stop_after_rejected = number(&f.rejected, "Rejected logins before stopping")?;
     new.stop_after_unexpected = number(&f.unexpected, "Unknown pages before stopping")?;
+    new.timing.vpn_check_minutes = number(&f.vpn_minutes, "Minutes between checks past a VPN")?;
+    new.check.direct = f.direct;
     new.notifications = f.notifications;
     new.validate()?;
     *c = new;
@@ -116,7 +121,40 @@ pub fn portal_address(text: &str) -> Result<url::Url, String> {
     url::Url::parse(&url.origin().ascii_serialization()).map_err(|e| e.to_string())
 }
 
-pub fn status(c: &Config, state: Option<&State>, running: bool, paused: bool, now: u64) -> StatusView {
+/// Every VPN the app has met, with what it knows about each network.
+pub fn vpns(c: &Config, memory: &Memory) -> Vec<VpnRow> {
+    let row = |k: &fortinet_core::vpn::Known| {
+        let network = c.profiles.iter().find(|p| p.portal == k.portal)?;
+        let text = match k.permission {
+            Permission::Allowed => "Works with",
+            Permission::Waiting => "Waiting for an exception for",
+            Permission::Unsupported => "Automatic login doesn't work with",
+        };
+        Some(VpnRow { vpn: k.vpn.as_str().into(), portal: k.portal.as_str().into(), note: format!("{text} {}", network.name).into() })
+    };
+    memory.vpns.iter().filter_map(row).collect()
+}
+
+/// Fills in what to ask when the connected VPN blocks a portal.
+fn ask(v: &mut StatusView, c: &Config, vpn: &str, memory: &Memory) {
+    let blocked = |p: &&Profile| p.enabled && matches!(memory.permission(vpn, &p.portal), Some(Permission::Waiting | Permission::Unsupported));
+    let Some(p) = c.profiles.iter().find(blocked) else { return };
+    let Ok(url) = p.portal_url() else { return };
+    v.vpn_waiting = memory.permission(vpn, &p.portal) == Some(Permission::Waiting);
+    v.vpn_portal = p.portal.as_str().into();
+    v.vpn_host = url.host_str().unwrap_or_default().into();
+    v.vpn_ip = memory.addresses.get(&p.portal).map(|a| a.to_string()).filter(|a| v.vpn_host != *a).unwrap_or_default().into();
+    v.vpn_port = url.port_or_known_default().unwrap_or(443).to_string().into();
+    if v.vpn_waiting {
+        v.problem = format!("{vpn} may be blocking your login").into();
+        v.problem_text = format!("The VPN or a firewall appears to be blocking {}. Add this portal to the VPN's exceptions, sometimes called split tunnelling. Login continues as soon as it can be reached.", p.name).into();
+    } else {
+        v.problem = format!("Automatic login won't work with {vpn}").into();
+        v.problem_text = format!("{} is blocked while this VPN is connected. Disconnect it, or add this portal to its exceptions.", p.name).into();
+    }
+}
+
+pub fn status(c: &Config, state: Option<&State>, memory: &Memory, running: bool, paused: bool, now: u64) -> StatusView {
     let empty = State::default();
     let s = state.filter(|_| running).unwrap_or(&empty);
     let profile = s.profile.as_deref().and_then(|n| c.profile(n)).or_else(|| c.profiles.iter().find(|p| p.enabled));
@@ -154,6 +192,10 @@ pub fn status(c: &Config, state: Option<&State>, running: bool, paused: bool, no
             say("Offline", "Offline", "Trying again by itself.");
             v.internet = "Not working".into();
         }
+        "vpn" => {
+            say("Blocked by your VPN", "Blocked", "");
+            v.internet = "Waiting for login".into();
+        }
         status => {
             say("Needs your attention", "Stopped", "");
             v.internet = "Waiting for login".into();
@@ -171,6 +213,14 @@ pub fn status(c: &Config, state: Option<&State>, running: bool, paused: bool, no
             if status == "unknown portal" {
                 v.network = s.detail.as_str().into();
             }
+        }
+    }
+    if let Some(vpn) = &s.vpn {
+        v.vpn = vpn.as_str().into();
+        v.direct = s.direct.map_or("Not checked here", |d| if d { "Available" } else { "Blocked" }).into();
+        // A rejected password comes first, because an exception wouldn't fix it.
+        if v.problem.is_empty() {
+            ask(&mut v, c, vpn, memory);
         }
     }
     v
@@ -226,21 +276,37 @@ mod tests {
     #[test]
     fn shows_the_time_left() {
         let s = State { status: "online".into(), profile: Some("Hostel".into()), logged_in_at: Some(1000), expires_at: Some(15_400), ..State::default() };
-        let v = status(&config(), Some(&s), true, false, 1000 + 4320);
+        let m = Memory::default();
+        let v = status(&config(), Some(&s), &m, true, false, 1000 + 4320);
         assert_eq!((v.big.as_str(), v.left), ("2 h 48 min", 0.7));
         // An old login says nothing about the next one.
-        assert_eq!(status(&config(), Some(&s), true, false, 20_000).big, "Online");
+        assert_eq!(status(&config(), Some(&s), &m, true, false, 20_000).big, "Online");
         // A stopped watcher's last state is out of date.
-        assert_eq!(status(&config(), Some(&s), false, false, 5000).big, "Off");
+        assert_eq!(status(&config(), Some(&s), &m, false, false, 5000).big, "Off");
     }
 
     #[test]
     fn asks_for_a_password_only_when_that_helps() {
-        let view = |st: &str| status(&config(), Some(&State { status: st.into(), ..State::default() }), true, false, 0);
+        let view = |st: &str| status(&config(), Some(&State { status: st.into(), ..State::default() }), &Memory::default(), true, false, 0);
         assert!(view("rejected").needs_password && view("needs password").needs_password);
         for st in ["certificate", "unsupported", "problem", "unknown portal"] {
             assert!(!view(st).needs_password && !view(st).problem.is_empty(), "{st}");
         }
         assert!(view("offline").problem.is_empty());
+    }
+
+    #[test]
+    fn asks_for_an_exception_only_for_the_connected_vpn() {
+        let c = config();
+        let mut m = Memory::default();
+        m.set("WARP", &c.profiles[0].portal, Permission::Waiting, 0);
+        m.set("Old", "https://gone.example:1", Permission::Allowed, 0);
+        let view = |vpn: &str, st: &str| status(&c, Some(&State { status: st.into(), vpn: Some(vpn.into()), ..State::default() }), &m, true, false, 0);
+        let v = view("WARP", "online");
+        assert!(v.vpn_waiting && v.problem.contains("WARP"));
+        assert_eq!((v.vpn_host.as_str(), v.vpn_ip.as_str(), v.vpn_port.as_str()), ("192.168.1.1", "", "1003"));
+        assert!(view("Mullvad", "online").problem.is_empty());
+        assert!(view("WARP", "rejected").problem.contains("rejected"));
+        assert_eq!(vpns(&c, &m).len(), 1, "shows a VPN for a removed network");
     }
 }

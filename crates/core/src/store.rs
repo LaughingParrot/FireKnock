@@ -1,5 +1,6 @@
 //! Files in the user's app folder. The window and the watcher talk through them.
 use crate::config::Config;
+use crate::vpn::Memory;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::Write;
@@ -13,12 +14,32 @@ pub struct Store {
 
 /// What the window shows. Written by the watcher only.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct State {
     pub status: String,
     pub detail: String,
     pub profile: Option<String>,
     pub logged_in_at: Option<u64>,
     pub expires_at: Option<u64>,
+    /// The connected VPN, if any.
+    pub vpn: Option<String>,
+    /// Whether the portal can be reached past that VPN, if known.
+    pub direct: Option<bool>,
+}
+
+/// Something the user pressed about a VPN.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum VpnAction {
+    CheckAgain,
+    DontUse,
+    Forget,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VpnRequest {
+    pub action: VpnAction,
+    pub vpn: String,
+    pub portal: String,
 }
 
 /// Such as `3 h 12 min`.
@@ -72,6 +93,25 @@ impl Store {
 
     pub fn save_state(&self, state: &State) -> Result<(), String> {
         replace(&self.dir.join("state.json"), &serde_json::to_string_pretty(state).map_err(|e| e.to_string())?)
+    }
+
+    pub fn memory(&self) -> Memory {
+        fs::read_to_string(self.dir.join("vpn.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn save_memory(&self, memory: &Memory) -> Result<(), String> {
+        replace(&self.dir.join("vpn.json"), &serde_json::to_string_pretty(memory).map_err(|e| e.to_string())?)
+    }
+
+    pub fn request_vpn(&self, request: &VpnRequest) -> Result<(), String> {
+        replace(&self.dir.join("vpn-request"), &serde_json::to_string(request).map_err(|e| e.to_string())?)
+    }
+
+    pub fn take_vpn_request(&self) -> Option<VpnRequest> {
+        let path = self.dir.join("vpn-request");
+        let text = fs::read_to_string(&path).ok()?;
+        fs::remove_file(path).ok()?;
+        serde_json::from_str(&text).ok()
     }
 
     /// Asks a running watcher to log in now.

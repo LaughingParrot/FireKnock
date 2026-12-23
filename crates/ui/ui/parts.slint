@@ -143,6 +143,35 @@ export component Field inherits VerticalLayout {
     }
 }
 
+/// Text to copy into another program.
+export component CopyRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> text;
+    spacing: 14px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    Text { width: 90px; text: label; color: Theme.soft; font-size: 15px; vertical-alignment: center; }
+    value := TextInput {
+        text: root.text;
+        read-only: true;
+        color: white;
+        font-size: 15px;
+        single-line: true;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        selection-background-color: Theme.rose;
+        selection-foreground-color: Theme.ink;
+        accessible-role: text-input;
+        accessible-label: root.label;
+    }
+    Btn {
+        text: copied ? "Copied" : "Copy";
+        accessible-label: "Copy " + root.label;
+        property <bool> copied;
+        clicked => { value.select-all(); value.copy(); value.clear-selection(); copied = true; }
+    }
+}
+
 export component Panel inherits Rectangle {
     background: Theme.panel;
     border-radius: 10px;

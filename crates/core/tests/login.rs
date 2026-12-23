@@ -210,7 +210,7 @@ fn an_unencrypted_portal_needs_permission() {
 
 #[test]
 fn unknown_pages_are_not_treated_as_wrong_passwords() {
-    assert!(matches!(Fake::start(Mode::Garbage).run(PASSWORD), Outcome::Unexpected(_)));
+    assert!(matches!(Fake::start(Mode::Garbage).run(PASSWORD), Outcome::NoForm(_)));
     assert!(matches!(Fake::start(Mode::StaysClosed).run(PASSWORD), Outcome::Unexpected(_)));
 }
 

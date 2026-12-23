@@ -12,18 +12,24 @@ pub struct Adapter {
     pub label: String,
     /// A real network card, not a VPN or virtual adapter.
     pub physical: bool,
+    pub vpn: bool,
     pub gateway: bool,
+    /// Identifies the router: its hardware address, or its IP address.
+    pub router: Option<String>,
     pub ipv4: Vec<Ipv4Addr>,
     pub dns: Vec<IpAddr>,
 }
 
 /// Adapters that are connected, leaving out loopback.
 pub fn adapters() -> Vec<Adapter> {
-    netdev::get_interfaces()
+    #[allow(unused_mut)]
+    let mut all: Vec<Adapter> = netdev::get_interfaces()
         .into_iter()
         .filter(|i| i.is_oper_up() && !i.is_loopback())
         .map(|i| Adapter {
             index: i.index,
+            vpn: is_vpn(&i),
+            router: i.gateway.as_ref().filter(|g| !g.ipv4.is_empty()).map(|g| if g.mac_addr.octets() == [0; 6] { g.ipv4[0].to_string() } else { g.mac_addr.to_string() }),
             physical: i.is_physical() && !i.is_tun(),
             gateway: i.gateway.as_ref().is_some_and(|g| !g.ipv4.is_empty()),
             ipv4: i.ipv4.iter().map(|n| n.addr()).collect(),
@@ -31,7 +37,37 @@ pub fn adapters() -> Vec<Adapter> {
             dns: i.dns_servers,
             name: i.name,
         })
-        .collect()
+        .collect();
+    #[cfg(debug_assertions)]
+    if let Some((label, _)) = pretend_vpn() {
+        all.push(Adapter { index: 0, name: label.clone(), label, physical: false, vpn: true, gateway: false, router: None, ipv4: vec![], dns: vec![] });
+    }
+    all
+}
+
+/// For tests, and only in debug builds: the file named by `FORTINET_TEST_VPN`
+/// holds a VPN's name, then `open` or `blocked`.
+#[cfg(debug_assertions)]
+pub(crate) fn pretend_vpn() -> Option<(String, bool)> {
+    let text = std::fs::read_to_string(std::env::var_os("FORTINET_TEST_VPN")?).ok()?;
+    let (name, state) = text.trim().split_once('\n')?;
+    Some((name.trim().into(), state.trim() == "open"))
+}
+
+/// Recognises a connected VPN by its adapter's type and name.
+fn is_vpn(i: &netdev::Interface) -> bool {
+    use netdev::interface::types::InterfaceType as T;
+    if !i.ipv4.iter().any(|n| !n.addr().is_link_local()) {
+        return false; // macOS always has some idle tunnels
+    }
+    let names = [Some(&i.name), i.friendly_name.as_ref(), i.description.as_ref()].into_iter().flatten().map(|n| n.to_ascii_lowercase()).collect::<Vec<_>>().join(" ");
+    let has = |list: &[&str]| list.iter().any(|w| names.contains(w));
+    // Used by virtual machines and containers.
+    if has(&["hyper-v", "vethernet", "vmware", "virtualbox", "docker", "wsl", "virbr", "veth"]) || i.name.starts_with("br-") {
+        return false;
+    }
+    let tunnel = i.is_tun() || matches!(i.if_type, T::Tunnel | T::Ppp | T::ProprietaryVirtual);
+    tunnel || has(&["vpn", "warp", "wireguard", "wintun", "tap-windows", "nordlynx", "mullvad", "proton", "tailscale", "zerotier", "anyconnect", "fortinet", "globalprotect", "wg0"])
 }
 
 /// The adapter that leads to the portal: the named one, or a physical one with a gateway.

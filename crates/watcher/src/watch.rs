@@ -3,7 +3,8 @@ use fortinet_core::config::{Config, Profile};
 use fortinet_core::http::{Client, Cookies, NetError};
 use fortinet_core::login::{Online, Outcome, check_online, log_in};
 use fortinet_core::schedule::Schedule;
-use fortinet_core::store::{State, Store, duration, now};
+use fortinet_core::store::{State, Store, VpnAction, VpnRequest, duration, now};
+use fortinet_core::vpn::{self, Event, Guard, Permission, Reach};
 use fortinet_core::{credentials, net};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -28,7 +29,7 @@ pub fn run(store: Store) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(100));
     };
     let config = store.config()?;
-    let mut w = Watcher { changed_at: store.config_changed_at(), network: network(), store, config, schedule: Schedule::default(), state: State::default(), failed_checks: 0, keepalive: None, told: None };
+    let mut w = Watcher { changed_at: store.config_changed_at(), network: String::new(), store, config, schedule: Schedule::default(), state: State::default(), guard: Guard::default(), place: None, failed_checks: 0, keepalive: None, told: None };
     w.store.take_stop_request(); // left over from an earlier run
     w.store.log("started");
     loop {
@@ -42,8 +43,8 @@ pub fn run(store: Store) -> Result<(), String> {
 }
 
 /// Changes whenever an adapter connects, disconnects or gets another address.
-fn network() -> String {
-    let mut all: Vec<_> = net::adapters().iter().map(|a| format!("{} {:?} {}", a.name, a.ipv4, a.gateway)).collect();
+fn describe(adapters: &[net::Adapter]) -> String {
+    let mut all: Vec<_> = adapters.iter().map(|a| format!("{} {:?} {}", a.name, a.ipv4, a.gateway)).collect();
     all.sort();
     all.join("\n")
 }
@@ -55,6 +56,9 @@ struct Watcher {
     network: String,
     schedule: Schedule,
     state: State,
+    guard: Guard,
+    /// Identifies the current Wi-Fi or cable network.
+    place: Option<String>,
     failed_checks: u32,
     /// Profile name, link, and when to open it next.
     keepalive: Option<(String, Url, u64)>,
@@ -79,11 +83,17 @@ impl Watcher {
                 }
             }
         }
-        let network = network();
+        let adapters = net::adapters();
+        let network = describe(&adapters);
         if network != self.network {
             self.network = network;
             self.schedule.network_changed();
             self.failed_checks = 0;
+            self.place = vpn::place(net::physical_adapter(None).as_ref());
+            self.vpn_changed(vpn::connected(&adapters));
+        }
+        if let Some(r) = self.store.take_vpn_request() {
+            self.vpn_request(&r);
         }
         if self.store.take_login_request() {
             self.schedule.retry_now();
@@ -100,6 +110,111 @@ impl Watcher {
         }
         if self.schedule.due(now()) {
             self.step();
+        }
+        if let Some(name) = self.state.vpn.clone() {
+            self.look_past(&name);
+        }
+    }
+
+    fn vpn_changed(&mut self, name: Option<String>) {
+        if name == self.state.vpn {
+            return;
+        }
+        self.guard.restart();
+        // Nothing ties this state to the next VPN without a name.
+        let mut memory = self.store.memory();
+        memory.vpns.retain(|k| k.vpn != vpn::UNKNOWN);
+        self.remember(&memory);
+        self.store.log(&match &name {
+            Some(n) => format!("VPN connected: {n}"),
+            None => "VPN disconnected".into(),
+        });
+        (self.state.vpn, self.state.direct) = (name, None);
+        self.save();
+    }
+
+    /// Checks each portal past the VPN when it's time to.
+    fn look_past(&mut self, name: &str) {
+        for p in self.config.profiles.clone().iter().filter(|p| p.enabled) {
+            if !self.guard.due(&p.portal, now()) {
+                continue;
+            }
+            let mut memory = self.store.memory();
+            let before = memory.clone();
+            let been_here = memory.been_here(&p.portal, self.place.as_ref());
+            let asked = matches!(memory.permission(name, &p.portal), Some(Permission::Waiting | Permission::Unsupported));
+            // At home, a portal that isn't there needs no checks.
+            let reach = if !been_here && !asked && self.state.status == "online" {
+                Reach::Unknown
+            } else {
+                match vpn::probe(p, memory.addresses.get(&p.portal).copied()) {
+                    Ok(_) => Reach::Available,
+                    Err(e) => {
+                        let online = check_online(&client(&self.config), &self.config.check) == Online::Yes;
+                        vpn::judge(&e, online, been_here)
+                    }
+                }
+            };
+            let event = self.guard.observe(&mut memory, name, &p.portal, reach, self.config.timing.vpn_check_minutes * 60, now());
+            if memory != before {
+                self.remember(&memory);
+            }
+            // Only the portal used on this network says something about it.
+            if been_here || self.state.profile.as_ref() == Some(&p.name) {
+                self.state.direct = match reach {
+                    Reach::Available => Some(true),
+                    Reach::Blocked => Some(false),
+                    Reach::Unknown => None,
+                };
+                self.save();
+            }
+            if let Some(e) = event {
+                self.vpn_event(e, name, p);
+            }
+        }
+    }
+
+    fn vpn_event(&mut self, event: Event, name: &str, p: &Profile) {
+        match event {
+            Event::Ask => {
+                self.store.log(&format!("{name} appears to be blocking {}", p.name));
+                self.tell("Your VPN may block automatic login", &format!("{name} or a firewall appears to be blocking {}. Add the portal to the VPN's exceptions to keep automatic login working.", p.name));
+                open_window();
+            }
+            Event::Works => {
+                self.store.log(&format!("{} can be reached with {name} connected", p.name));
+                self.tell("Automatic login works with this VPN", &format!("{} can be reached while {name} is connected.", p.name));
+                self.schedule.network_changed();
+            }
+            Event::Stopped => {
+                self.store.log(&format!("logins to {} stop while {name} is connected", p.name));
+                self.tell("Automatic login won't work with this VPN", &format!("Automatic login to {} won't work while {name} is connected.", p.name));
+            }
+        }
+    }
+
+    /// The user pressed a button about a VPN.
+    fn vpn_request(&mut self, r: &VpnRequest) {
+        let mut memory = self.store.memory();
+        let event = match r.action {
+            VpnAction::CheckAgain => None,
+            VpnAction::DontUse => vpn::stop(&mut memory, &r.vpn, &r.portal),
+            VpnAction::Forget => {
+                memory.forget(&r.vpn, &r.portal);
+                None
+            }
+        };
+        self.remember(&memory);
+        self.guard.restart();
+        let p = self.config.profiles.iter().find(|p| p.portal == r.portal).cloned();
+        if let (Some(e), Some(p)) = (event, p) {
+            self.vpn_event(e, &r.vpn, &p);
+        }
+    }
+
+    fn remember(&self, memory: &vpn::Memory) {
+        if let Err(e) = self.store.save_memory(memory) {
+            self.store.log(&format!("couldn't save VPN details: {e}"));
         }
     }
 
@@ -143,10 +258,44 @@ impl Watcher {
 
     /// The check gave no portal link, so open each profile's own login path.
     fn try_all(&mut self, client: &Client, why: &str) {
+        let vpn = self.state.vpn.clone();
+        // While a login should still be valid, a VPN that is reconnecting is the
+        // likelier problem. Logging in again wouldn't help.
+        let session = self.state.logged_in_at.filter(|_| self.schedule.expires.is_some_and(|e| now() < e));
+        if let (Some(name), Some(since)) = (&vpn, session) {
+            let wait = match vpn::check_direct(client, &self.config.check) {
+                Some(online) => online == Online::Yes,
+                None => now() < since + 300,
+            };
+            if wait {
+                return self.offline(&format!("the Wi-Fi works, but nothing gets through {name}"));
+            }
+        }
+        let mut blocked = false;
         for p in self.config.profiles.clone().iter().filter(|p| p.enabled) {
+            if let Some(name) = &vpn {
+                let mut memory = self.store.memory();
+                if let Some(known) = memory.known(name, &p.portal).cloned().filter(|k| k.permission != Permission::Allowed) {
+                    blocked = true;
+                    self.state.profile = Some(p.name.clone());
+                    // The session is over, so waiting any longer means no internet.
+                    if now() >= known.asked_at + 120
+                        && let Some(e) = vpn::stop(&mut memory, name, &p.portal)
+                    {
+                        self.remember(&memory);
+                        self.vpn_event(e, name, p);
+                    }
+                    continue;
+                }
+            }
             if self.attempt(client, p, None) {
                 return;
             }
+        }
+        if blocked {
+            self.failed_checks += 1;
+            self.schedule.network_error(now(), &self.config);
+            return self.show("vpn", "");
         }
         self.offline(why);
     }
@@ -159,11 +308,17 @@ impl Watcher {
             Ok(None) => return self.stop(p, "no password is saved for this portal"),
             Err(e) => return self.stop(p, &e),
         };
-        let outcome = log_in(client, &self.config.check, p, &password, link);
+        let outcome = if self.state.vpn.is_some() {
+            let saved = self.store.memory().addresses.get(&p.portal).copied();
+            vpn::log_in_past(client, &self.config, p, &password, link, saved)
+        } else {
+            log_in(client, &self.config.check, p, &password, link)
+        };
         let time = now();
         match outcome {
             Outcome::LoggedIn(keepalive) => {
                 self.failed_checks = 0;
+                vpn::remember(&self.store, p);
                 self.schedule.logged_in(time, p.session_minutes, &self.config);
                 self.state.logged_in_at = Some(time);
                 self.keepalive = keepalive.filter(|_| p.keepalive_minutes > 0).map(|k| (p.name.clone(), k, time + p.keepalive_minutes * 60));
@@ -187,7 +342,7 @@ impl Watcher {
                 self.store.log(&format!("{}: {why}", p.name));
                 self.tell("Can't log in to this portal", &why);
             }
-            Outcome::Unexpected(why) => {
+            Outcome::Unexpected(why) | Outcome::NoForm(why) => {
                 self.schedule.unexpected(time, &self.config);
                 self.show("problem", &why);
                 self.store.log(&format!("{}: {why}", p.name));
@@ -234,13 +389,17 @@ impl Watcher {
     }
 
     fn show(&mut self, status: &str, detail: &str) {
-        let new = State { status: status.into(), detail: detail.into(), expires_at: self.schedule.expires, ..self.state.clone() };
-        if self.store.state().as_ref() != Some(&new)
-            && let Err(e) = self.store.save_state(&new)
+        (self.state.status, self.state.detail) = (status.into(), detail.into());
+        self.state.expires_at = self.schedule.expires;
+        self.save();
+    }
+
+    fn save(&self) {
+        if self.store.state().as_ref() != Some(&self.state)
+            && let Err(e) = self.store.save_state(&self.state)
         {
             self.store.log(&format!("couldn't save the status: {e}"));
         }
-        self.state = new;
     }
 
     fn tell(&mut self, title: &str, text: &str) {

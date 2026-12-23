@@ -6,8 +6,8 @@ preset.
 
 > **In development.** The window and the background watcher work on Windows
 > against a simulated portal. They haven't been tested on a real FortiGate, on
-> macOS or on Linux yet. VPN handling, installers and the Android app are still
-> to come. See the
+> macOS or on Linux yet, and VPN handling has been tested only with a simulated
+> VPN. Installers and the Android app are still to come. See the
 > [design](docs/superpowers/specs/2026-12-23-rust-fortinet-login-design.md).
 
 ## Try it
@@ -44,6 +44,14 @@ For another network:
 
 If the portal uses its own certificate, run `trust "My college"` to look at it
 and approve it. Run `fortinet-watcher help` for every command.
+
+## Using a VPN
+
+Logins go straight through your Wi-Fi or cable, past the VPN, so you can leave
+the VPN on. Some VPNs block this with a kill switch. The app then warns you and
+shows the portal's address, so you can add it to the VPN's exceptions (often
+called split tunnelling). It carries on by itself once the portal can be
+reached. Until then, automatic login doesn't work with that VPN.
 
 ## Report a portal that doesn't work
 

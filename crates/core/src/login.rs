@@ -24,6 +24,8 @@ pub enum Outcome {
     /// The portal wants something the app must not or can't do.
     Unsupported(String),
     Unexpected(String),
+    /// The page has no FortiGate login form. Holds what was seen.
+    NoForm(String),
     Network(NetError),
 }
 
@@ -60,7 +62,10 @@ pub fn log_in(client: &Client, check: &Check, profile: &Profile, password: &str,
             Err(e) => return Outcome::Unsupported(format!("login path: {e}")),
         },
     };
-    let plain = client;
+    // The confirmation is a normal check, plus one past the VPN if that's allowed.
+    let past_vpn = client.adapter.is_some();
+    let plain = Client { adapter: None, address: None, ..client.clone() };
+    let direct = Client { address: None, ..client.clone() };
     let mut client = Client { certificate: profile.certificate.clone(), ..client.clone() };
     if let Some(name) = &profile.adapter {
         client.adapter = physical_adapter(Some(name));
@@ -78,7 +83,7 @@ pub fn log_in(client: &Client, check: &Check, profile: &Profile, password: &str,
         return if needs_other_sign_in(&page.body) {
             Outcome::Unsupported("this portal uses another sign-in system".into())
         } else {
-            Outcome::Unexpected(format!("no FortiGate login form (status {})", page.status))
+            Outcome::NoForm(format!("no FortiGate login form (status {})", page.status))
         };
     };
     let Ok(target) = at.join(&form.action) else {
@@ -119,9 +124,14 @@ pub fn log_in(client: &Client, check: &Check, profile: &Profile, password: &str,
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(500));
         }
-        if check_online(plain, check) == Online::Yes {
+        if (past_vpn && check.direct && check_online(&direct, check) == Online::Yes) || check_online(&plain, check) == Online::Yes {
             return Outcome::LoggedIn(keepalive);
         }
+    }
+    if past_vpn && !check.direct && keepalive.is_some() {
+        // The VPN needs time to reconnect, and asking past it isn't allowed, so
+        // the portal's word has to do.
+        return Outcome::LoggedIn(keepalive);
     }
     Outcome::Unexpected(if keepalive.is_some() {
         "the portal accepted the login, but the internet isn't working yet".into()

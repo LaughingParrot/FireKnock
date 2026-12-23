@@ -2,6 +2,7 @@
 //! `cargo run -p fortinet-ui --example screens -- <folder>`
 use fortinet_core::config::{Config, Profile};
 use fortinet_core::store::State;
+use fortinet_core::vpn::{Memory, Permission};
 use fortinet_ui::*;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
@@ -44,8 +45,8 @@ fn main() {
     p.session_minutes = 240;
     let config = Config { profiles: vec![p, Profile::new("Hostel gateway", "https://192.168.1.1:1003", "student01")], ..Config::default() };
     let view = |status: &str, running, paused| {
-        let s = State { status: status.into(), profile: Some("BITS Pilani".into()), logged_in_at: Some(0), expires_at: Some(14_400), detail: "no FortiGate login form (status 200)".into() };
-        forms::status(&config, Some(&s), running, paused, 4_320)
+        let s = State { status: status.into(), profile: Some("BITS Pilani".into()), logged_in_at: Some(0), expires_at: Some(14_400), detail: "no FortiGate login form (status 200)".into(), ..State::default() };
+        forms::status(&config, Some(&s), &Memory::default(), running, paused, 4_320)
     };
     let list: Vec<_> = config.profiles.iter().enumerate().map(|(i, p)| Network { name: p.name.as_str().into(), portal: p.portal.as_str().into(), enabled: i == 0 }).collect();
     ui.set_networks(ModelRc::new(VecModel::from(list)));
@@ -59,6 +60,20 @@ fn main() {
     save("problem", 940, 640, 1.0);
     ui.set_status(view("online", false, false));
     save("off", 940, 640, 1.0);
+    let mut memory = Memory::default();
+    let portal = &config.profiles[0].portal;
+    memory.addresses.insert(portal.clone(), [172, 24, 3, 254].into());
+    memory.set("CloudflareWARP", portal, Permission::Waiting, 0);
+    let s = State { status: "online".into(), profile: Some("BITS Pilani".into()), logged_in_at: Some(0), expires_at: Some(14_400), vpn: Some("CloudflareWARP".into()), direct: Some(false), ..State::default() };
+    ui.set_status(forms::status(&config, Some(&s), &memory, true, false, 4_320));
+    save("vpn-blocked", 940, 760, 1.0);
+    memory.set("CloudflareWARP", portal, Permission::Allowed, 0);
+    memory.set("Mullvad", portal, Permission::Unsupported, 0);
+    ui.set_status(forms::status(&config, Some(&State { direct: Some(true), ..s }), &memory, true, false, 4_320));
+    save("vpn-works", 940, 640, 1.0);
+    ui.set_tab(Tab::Vpns);
+    ui.set_vpns(ModelRc::new(VecModel::from(forms::vpns(&config, &memory))));
+    save("vpns", 940, 640, 1.0);
     ui.set_tab(Tab::Networks);
     save("networks", 940, 640, 1.0);
     ui.set_tab(Tab::Settings);

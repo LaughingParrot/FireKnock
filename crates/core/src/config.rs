@@ -23,6 +23,8 @@ pub struct Check {
     pub status: u16,
     /// Text the page must contain, if set.
     pub text: Option<String>,
+    /// Allow asking this website past a VPN, when the VPN hides the login page.
+    pub direct: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,6 +35,8 @@ pub struct Timing {
     pub near_expiry_seconds: u64,
     pub timeout_seconds: u64,
     pub retry_seconds: Vec<u64>,
+    /// How often to see if the portal can be reached while a VPN is connected.
+    pub vpn_check_minutes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,12 +89,12 @@ impl Default for Config {
 }
 impl Default for Check {
     fn default() -> Self {
-        Self { url: "http://connectivitycheck.gstatic.com/generate_204".into(), status: 204, text: None }
+        Self { url: "http://connectivitycheck.gstatic.com/generate_204".into(), status: 204, text: None, direct: true }
     }
 }
 impl Default for Timing {
     fn default() -> Self {
-        Self { check_seconds: 60, near_expiry_seconds: 5, timeout_seconds: 10, retry_seconds: vec![2, 4, 8, 16, 30] }
+        Self { check_seconds: 60, near_expiry_seconds: 5, timeout_seconds: 10, retry_seconds: vec![2, 4, 8, 16, 30], vpn_check_minutes: 5 }
     }
 }
 
@@ -161,6 +165,9 @@ impl Config {
         }
         if t.retry_seconds.is_empty() || t.retry_seconds.contains(&0) {
             return Err("timing: retry_seconds needs at least one wait, each 1 or more".into());
+        }
+        if t.vpn_check_minutes == 0 {
+            return Err("timing: vpn_check_minutes must be 1 or more".into());
         }
         if self.stop_after_rejected == 0 || self.stop_after_unexpected == 0 {
             return Err("stop_after_rejected and stop_after_unexpected must be 1 or more".into());
