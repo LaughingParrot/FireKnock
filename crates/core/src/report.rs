@@ -346,7 +346,7 @@ mod tests {
             let (link, _) = issue_link(&title, &text);
             assert!(link.len() <= LONGEST_LINK, "{}", link.len());
             let url = Url::parse(&link).unwrap();
-            assert_eq!((url.host_str(), url.path()), (Some("github.com"), "/LaughingParrot/fireknock/issues/new"));
+            assert_eq!((url.host_str(), url.path()), (Some("github.com"), "/LaughingParrot/FireKnock/issues/new"));
         }
         let (title, text) = draft(&sample("oops", 5), &config());
         let (link, cut) = issue_link(&title, &text);

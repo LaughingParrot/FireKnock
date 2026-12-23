@@ -3,6 +3,10 @@
 Unicode true
 SetCompressor /SOLID lzma
 !include FileFunc.nsh
+!include LogicLib.nsh
+
+; Named here because a backslash straight before a placeholder switches it off.
+!define APP "{{main_binary_name}}.exe"
 
 Name "{{product_name}}"
 OutFile "{{out_file}}"
@@ -22,13 +26,18 @@ VIAddVersionKey "ProductVersion" "{{version}}"
 Section
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
-  File "/oname={{main_binary_name}}.exe" "{{main_binary_path}}"
+  File "/oname=${APP}" "{{main_binary_path}}"
   {{#each binaries}}
   File /a "/oname={{this}}" "{{unescape_dollar_sign @key}}"
   {{/each}}
   ; This folder is deleted at the end, so nothing may be using it then.
   SetOutPath "$TEMP"
   ${GetParameters} $0
-  ExecWait '"$PLUGINSDIR\{{main_binary_name}}.exe" --install $0' $1
+  ClearErrors
+  ExecWait '"$PLUGINSDIR\${APP}" --install $0' $1
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP "{{product_name}} setup could not start. Download it again, or allow it in your antivirus." /SD IDOK
+    StrCpy $1 1
+  ${EndIf}
   SetErrorLevel $1
 SectionEnd

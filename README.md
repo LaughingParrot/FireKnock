@@ -136,7 +136,7 @@ except the macOS seal.
 To check a download, use the [GitHub CLI](https://cli.github.com):
 
 ```
-gh attestation verify <file> --repo LaughingParrot/fireknock
+gh attestation verify <file> --repo LaughingParrot/FireKnock
 ```
 
 ## Share a network

@@ -6,7 +6,7 @@ members = ["crates/core", "crates/watcher", "crates/ui", "crates/android"]
 version = "0.1.0"
 edition = "2024"
 license = "CC-BY-4.0"
-repository = "https://github.com/LaughingParrot/fireknock"
+repository = "https://github.com/LaughingParrot/FireKnock"
 publish = false
 
 # Versions that more than one crate uses.

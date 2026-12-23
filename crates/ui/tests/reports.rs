@@ -38,7 +38,7 @@ fn the_user_decides_about_everything_that_is_sent() {
     // What GitHub's page would show, as (title, text).
     let opened = || {
         let url = url::Url::parse(&std::fs::read_to_string(&link).unwrap()).unwrap();
-        assert!(url.as_str().starts_with("https://github.com/LaughingParrot/fireknock/issues/new?"));
+        assert!(url.as_str().starts_with("https://github.com/LaughingParrot/FireKnock/issues/new?"));
         let get = |k: &str| url.query_pairs().find(|(n, _)| n == k).unwrap().1.into_owned();
         std::fs::remove_file(&link).unwrap();
         (get("title"), get("body"))

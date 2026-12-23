@@ -20,4 +20,4 @@ A complete rewrite in Rust, now called FireKnock.
 ## 1.0.1 and earlier
 
 The Python version, "Fortinet Auto WiFi-Login", for Windows and BITS Pilani only.
-See the [releases](https://github.com/LaughingParrot/fireknock/releases).
+See the [releases](https://github.com/LaughingParrot/FireKnock/releases).
