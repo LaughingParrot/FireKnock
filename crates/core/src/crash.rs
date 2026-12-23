@@ -17,6 +17,7 @@ const TITLE: &str = "Fortinet Auto Login crash file";
 /// What the program was doing, for the crash file.
 static DOING: Mutex<String> = Mutex::new(String::new());
 static BEATS: AtomicU64 = AtomicU64::new(0);
+static RESTING: AtomicBool = AtomicBool::new(false);
 /// Rust reports its own crash, and then ends the program with a signal.
 static REPORTED: AtomicBool = AtomicBool::new(false);
 static FOLDER_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -203,6 +204,11 @@ pub fn beat(doing: &str) {
     }
 }
 
+/// While resting, no beats are expected: there is no window to freeze.
+pub fn rest(on: bool) {
+    RESTING.store(on, Ordering::Relaxed);
+}
+
 /// Writes a crash file if nothing calls [`beat`] for `longest`.
 pub fn watch_for_freezes(program: &'static str, longest: Duration) {
     #[cfg(debug_assertions)]
@@ -216,7 +222,9 @@ pub fn watch_for_freezes(program: &'static str, longest: Duration) {
         loop {
             std::thread::sleep(STEP);
             let beats = BEATS.load(Ordering::Relaxed);
-            (last, quiet) = if beats == last { (last, quiet + 1) } else { (beats, 0) };
+            // An open menu stops the window's timers, but that isn't a freeze.
+            let fine = beats != last || RESTING.load(Ordering::Relaxed) || native::menu_open();
+            (last, quiet) = if !fine { (last, quiet + 1) } else { (beats, 0) };
             if quiet == limit.max(1)
                 && let Some(folder) = FOLDER_PATH.get()
             {
@@ -299,6 +307,18 @@ mod native {
     pub fn base() -> usize {
         // SAFETY: null asks for this program itself.
         unsafe { GetModuleHandleW(std::ptr::null()) as usize }
+    }
+
+    /// Whether the program in front has a menu open.
+    pub fn menu_open() -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GUI_POPUPMENUMODE, GUITHREADINFO, GetGUIThreadInfo};
+        // SAFETY: a zeroed struct with its size set is what the call wants, and 0
+        // means the thread in front.
+        unsafe {
+            let mut i: GUITHREADINFO = std::mem::zeroed();
+            i.cbSize = size_of_val(&i) as u32;
+            GetGUIThreadInfo(0, &mut i) != 0 && i.flags & GUI_POPUPMENUMODE != 0
+        }
     }
 
     pub fn system() -> String {
@@ -398,6 +418,10 @@ mod native {
         }
     }
 
+    pub fn menu_open() -> bool {
+        false
+    }
+
     pub fn system() -> String {
         if cfg!(target_os = "macos") {
             let text = fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist").unwrap_or_default();
@@ -482,6 +506,10 @@ mod native {
     pub fn base() -> usize {
         0
     }
+    pub fn menu_open() -> bool {
+        false
+    }
+
     pub fn system() -> String {
         format!("Android {} on {} {}", property(c"ro.build.version.release"), property(c"ro.product.manufacturer"), property(c"ro.product.model"))
     }

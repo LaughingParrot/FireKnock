@@ -3,6 +3,8 @@
 pub mod forms;
 pub mod palette;
 #[cfg(not(target_os = "android"))]
+pub mod tray;
+#[cfg(not(target_os = "android"))]
 mod watcher;
 #[cfg(target_os = "android")]
 #[path = "watcher_phone.rs"]
@@ -32,41 +34,57 @@ pub fn preset() -> Profile {
     toml::from_str(include_str!("../../../presets/bits-pilani.toml")).expect("the preset is tested")
 }
 
-/// Starts the watcher without a window. Used when the user signs in.
+/// Starts the watcher and shows only the tray icon. Used when the user signs in.
+#[cfg(not(target_os = "android"))]
 pub fn start_in_background() -> Result<(), String> {
-    watcher::start()
+    watcher::start()?;
+    let store = Store::open()?;
+    crash::catch(&store.dir, PROGRAM);
+    open(&store, false)
 }
 
 /// Opens the window. If that fails, the user finds out through the watcher.
 pub fn run() -> Result<(), String> {
     let store = Store::open()?;
     crash::catch(&store.dir, PROGRAM);
-    open(&store).inspect_err(|e| crash::problem(&store.dir, PROGRAM, Part::Window, &format!("couldn't open the window: {e}")))
+    open(&store, true).inspect_err(|e| crash::problem(&store.dir, PROGRAM, Part::Window, &format!("couldn't open the window: {e}")))
 }
 
-fn open(store: &Store) -> Result<(), String> {
-    // Android itself keeps to one window.
-    #[cfg(not(target_os = "android"))]
-    let lock = std::fs::File::create(store.dir.join("window.lock")).map_err(|e| e.to_string())?;
-    #[cfg(not(target_os = "android"))]
-    if lock.try_lock().is_err() {
-        // Bring the open window forward instead.
-        return std::fs::write(store.dir.join(SHOW), "").map_err(|e| e.to_string());
-    }
+#[cfg(target_os = "android")]
+fn open(store: &Store, _: bool) -> Result<(), String> {
     let _session = crash::Session::start(&store.dir, PROGRAM);
     let ui = AppWindow::new().map_err(|e| e.to_string())?;
-    // The watcher may have crashed, or an update may have ended it.
-    if store.agreed() && watcher::autostart() && !store.watcher_running() && store.config().is_ok_and(|c| !c.profiles.is_empty()) {
-        let _ = watcher::start(); // if this fails, the window shows that it's off
-    }
+    revive(store);
     let _timer = connect(&ui, store.clone());
     // Android watches for freezes itself, and stops hidden windows.
-    #[cfg(not(target_os = "android"))]
-    crash::watch_for_freezes(PROGRAM, Duration::from_secs(60));
     ui.run().map_err(|e| e.to_string())?;
     store.info(Part::Window, "closed");
     Ok(())
 }
+
+#[cfg(not(target_os = "android"))]
+fn open(store: &Store, with_window: bool) -> Result<(), String> {
+    let lock = std::fs::File::create(store.dir.join("window.lock")).map_err(|e| e.to_string())?;
+    if lock.try_lock().is_err() {
+        // Bring the open window forward instead.
+        return if with_window { std::fs::write(store.dir.join(SHOW), "").map_err(|e| e.to_string()) } else { Ok(()) };
+    }
+    let _session = crash::Session::start(&store.dir, PROGRAM);
+    if with_window {
+        revive(store);
+    }
+    tray::run(store, with_window)
+}
+
+/// The watcher may have crashed, or an update may have ended it.
+fn revive(store: &Store) {
+    if store.agreed() && watcher::autostart() && !store.watcher_running() && store.config().is_ok_and(|c| !c.profiles.is_empty()) {
+        let _ = watcher::start(); // if this fails, the window shows that it's off
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+thread_local!(static TITLE_BAR: std::cell::Cell<Option<Choice>> = const { std::cell::Cell::new(None) });
 
 pub fn put_colors(theme: &Theme, c: &palette::Colors) {
     theme.set_bg(c.bg);
@@ -96,9 +114,8 @@ fn paint(ui: &AppWindow, choice: Choice) {
             Choice::Light => Some(Bar::Light),
             Choice::Dark => Some(Bar::Dark),
         };
-        thread_local!(static LAST: std::cell::Cell<Option<Choice>> = const { std::cell::Cell::new(None) });
         let now = ui.window().with_winit_window(|w| {
-            if LAST.replace(Some(choice)) != Some(choice) {
+            if TITLE_BAR.replace(Some(choice)) != Some(choice) {
                 w.set_theme(bar);
             }
             w.theme()
@@ -367,6 +384,8 @@ fn set_enabled(store: &Store, name: &str, on: bool) -> Result<Config, String> {
 pub fn connect(ui: &AppWindow, store: Store) -> Timer {
     let weak: Weak<AppWindow> = ui.as_weak();
     ui.set_phone(cfg!(target_os = "android"));
+    #[cfg(not(target_os = "android"))]
+    TITLE_BAR.set(None); // a new window starts with the system's
     ui.set_version(env!("CARGO_PKG_VERSION").into());
     // The network made by the setup that is open now, if any.
     let made: Rc<RefCell<Option<String>>> = Rc::default();

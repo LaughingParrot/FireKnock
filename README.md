@@ -25,9 +25,16 @@ cargo build --release
 Join the Wi-Fi, then open `fortinet-ui` in `target/release`. It finds the portal,
 tests your login and keeps you logged in, even after you close the window.
 
+While it's logging you in, the app has an icon in the system tray, or the menu bar
+on macOS. The icon shows the status when you point at it, and its menu can log in
+now, pause or quit. Windows may put it behind the **^** arrow; drag it out to keep
+it in sight. Some Linux desktops, such as GNOME, show tray icons only with an
+extension. Without one, open the app again to get the window back.
+
 The app is two programs, which must stay in the same folder:
 
-- `fortinet-ui` is the window. Open it to change settings or see what happened.
+- `fortinet-ui` is the window and the tray icon. Open it to change settings or see
+  what happened.
 - `fortinet-watcher` runs in the background and does the logging in.
 
 To make an installer for the system you're on:

@@ -119,7 +119,7 @@ component Tab-button inherits Rectangle {
 component Logo inherits Rectangle {
     height: self.width;
     Image { width: 100%; height: 100%; source: @image-url("icons/mark.svg"); colorize: Theme.text; }
-    Rectangle { x: (parent.width - self.width) / 2; y: parent.height * 0.73; width: parent.width * 0.2; height: self.width; border-radius: self.width / 2; background: Theme.accent; }
+    Rectangle { x: parent.width * 0.076; y: parent.height * 0.766; width: parent.width * 0.188; height: self.width; border-radius: self.width / 2; background: Theme.accent; }
 }
 
 /// The time left, or what is wrong.
@@ -172,6 +172,31 @@ component Now inherits VerticalLayout {
         @children
     }
     Rectangle { height: narrow ? 16px : 24px; }
+}
+
+/// The icon that stays while automatic login runs without a window.
+export component Tray inherits SystemTrayIcon {
+    in property <string> status: "Starting";
+    in property <bool> running;
+    in property <bool> paused;
+    callback open();
+    callback login-now();
+    callback set-paused(bool);
+    callback start();
+    callback quit();
+    icon: running && !paused ? @image-url("icons/tray.svg") : @image-url("icons/tray-off.svg");
+    tooltip: "Fortinet Auto Login\n" + status;
+    clicked => { open(); }
+    Menu {
+        MenuItem { title: status; enabled: false; }
+        MenuSeparator { }
+        MenuItem { title: "Open"; activated => { open(); } }
+        if running && !paused: MenuItem { title: "Log in now"; activated => { login-now(); } }
+        if running: MenuItem { title: paused ? "Resume" : "Pause"; activated => { set-paused(!paused); } }
+        if !running: MenuItem { title: "Start automatic login"; activated => { start(); } }
+        MenuSeparator { }
+        MenuItem { title: "Quit and stop logging in"; activated => { quit(); } }
+    }
 }
 
 export component AppWindow inherits Window {

@@ -58,7 +58,7 @@ Everything else here is a proposal that approval of this document accepts.
 | Program | Runs | Does |
 |---|---|---|
 | `fortinet-watcher` | From sign-in, one copy per user | Checks, login, notifications, password storage. No Slint |
-| `fortinet-ui` | When opened, or when the user must act | Setup, settings, status |
+| `fortinet-ui` | From sign-in or when opened, one copy per user | Tray icon, setup, settings, status |
 
 They share a library crate holding settings, portal parsing and the login flow.
 The project lives at the repository root. The Python version was removed at the
@@ -162,6 +162,14 @@ not treated as a FortiGate login.
 Pages: Status, Networks (with VPNs), Activity, Settings and Help, plus setup. The
 window can be closed at any time without stopping the watcher.
 
+- **Tray icon.** Shown while the app runs, once the user has agreed to it. Closing
+  the window leaves the icon if the watcher runs, and ends the program if it
+  doesn't. The window is dropped when it closes, to free its memory. The menu says
+  the status and has Open, Log in now, Pause or Resume, and Quit, which also stops
+  the watcher. The icon turns grey while automatic login is off or paused. On
+  Android, the notification does this job.
+- **Icon.** Two parallel lines, bent like a lying S, and a dot at the foot: Wi-Fi
+  waves that form an F.
 - **First start.** A notice lists what the app sends and why. Nothing is sent and
   no login starts until the user agrees. Declining quits the app.
 - **Look.** Minimal and flat: no gradients, shadows, cards or decoration. Type, space
