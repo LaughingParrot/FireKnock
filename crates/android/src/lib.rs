@@ -140,8 +140,9 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_crash<
         let text = |t: JString| t.try_to_string(env);
         let c = Crash { kind: text(kind)?, program: text(program)?, time: time as u64, message: text(message)?, place: text(place)?, trace: text(trace)?, ..Crash::default() };
         if let Ok(s) = Store::open()
-            // Rust writes its own file just before Android ends the process.
-            && !crash::all(&s.dir).iter().any(|o| o.program == c.program && o.time.abs_diff(c.time) < 10)
+            // Rust writes its own file just before Android ends the process, but
+            // only Java knows of its own crashes.
+            && (c.kind == "panic" || !crash::all(&s.dir).iter().any(|o| o.program == c.program && o.time.abs_diff(c.time) < 10))
         {
             crash::save(&s.dir, c);
         }

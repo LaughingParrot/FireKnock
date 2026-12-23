@@ -1,5 +1,5 @@
 import { AboutSlint } from "std-widgets.slint";
-import { Theme, Title, Heading, Note, Btn, Switch, Choice, Field, Area, List, Row, Banner, Busy, Page, CopyRow, Buttons } from "parts.slint";
+import { Theme, Title, Heading, Note, Btn, Switch, Choice, Field, Area, List, Row, Banner, Busy, Page, CopyRow, Buttons, Dot } from "parts.slint";
 import "fonts/Barlow-Regular.ttf";
 import "fonts/Barlow-SemiBold.ttf";
 import "fonts/BarlowCondensed-SemiBold.ttf";
@@ -68,21 +68,22 @@ export struct Found {
     warning: string,
 }
 
+/// An entry of the side bar, or of the bar at the bottom of a phone's screen.
 component Tab-button inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <bool> active;
-    // In the bar at the bottom of a phone's screen.
     in property <bool> small;
     // Something waits for the user there.
     in property <bool> dot;
     callback clicked;
-    height: small ? 60px : 56px;
-    min-width: small ? 0px : label.preferred-width + 28px;
-    horizontal-stretch: small ? 1 : 0;
+    height: small ? 60px : 36px;
+    min-width: 0px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
     border-width: focus.has-focus ? 2px : 0px;
     border-color: Theme.text;
-    border-radius: 4px;
+    background: !small && (active || touch.has-hover) ? Theme.raised : transparent;
     accessible-role: tab;
     accessible-label: text;
     accessible-action-default => { root.clicked(); }
@@ -93,68 +94,84 @@ component Tab-button inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    property <color> ink: active ? Theme.accent : touch.has-hover ? Theme.text : Theme.soft;
+    Image {
+        x: small ? (parent.width - self.width) / 2 : 12px;
+        y: small ? 10px : (parent.height - self.height) / 2;
+        width: small ? 22px : 18px;
+        height: self.width;
+        source: root.icon;
+        colorize: active ? Theme.text : Theme.soft;
+    }
     label := Text {
-        y: small ? 37px : 0px;
+        x: small ? (parent.width - self.width) / 2 : 42px;
+        y: small ? 36px : 0px;
         height: small ? 16px : parent.height;
         text: root.text;
-        color: active || touch.has-hover ? Theme.text : Theme.soft;
+        color: active ? Theme.text : Theme.soft;
         font-size: small ? 12px : 15px;
         font-weight: active ? 600 : 400;
         vertical-alignment: center;
     }
-    if small && active: Rectangle { y: 6px; width: 56px; height: 28px; border-radius: 14px; background: Theme.pill; }
-    if small: Image { y: 9px; width: 22px; height: 22px; source: root.icon; colorize: active ? Theme.text : ink; }
-    if active && !small: Rectangle { y: small ? 0px : parent.height - 3px; width: small ? 28px : label.preferred-width; height: 3px; background: Theme.accent; }
-    if dot: Rectangle { x: parent.width / 2 + (small ? 12px : label.preferred-width / 2 + 3px); y: small ? 8px : 18px; width: 8px; height: 8px; border-radius: 4px; background: Theme.warn; }
+    if dot: Dot { x: small ? parent.width / 2 + 12px : parent.width - 20px; y: small ? 8px : 14px; mark: Theme.warn; }
 }
 
-/// The scoreboard: the time left, or what is wrong.
-component Scoreboard inherits Rectangle {
+/// The app's sign, in the text's colour.
+component Logo inherits Rectangle {
+    height: self.width;
+    Image { width: 100%; height: 100%; source: @image-url("icons/mark.svg"); colorize: Theme.text; }
+    Rectangle { x: (parent.width - self.width) / 2; y: parent.height * 0.73; width: parent.width * 0.2; height: self.width; border-radius: self.width / 2; background: Theme.accent; }
+}
+
+/// The time left, or what is wrong.
+component Now inherits VerticalLayout {
     in property <StatusView> status;
-    in property <length> gutter;
     in property <bool> narrow;
     property <bool> wrong: status.problem != "";
-    background: status.tone == Tone.clay ? Theme.clay : status.tone == Tone.off ? Theme.off : Theme.court;
-    animate background { duration: 250ms; }
+    HorizontalLayout {
+        spacing: 16px;
+        Text { horizontal-stretch: 1; min-width: 0px; text: status.network; color: Theme.text; font-size: 17px; font-weight: 600; overflow: elide; }
+        if status.line != status.big: HorizontalLayout {
+            horizontal-stretch: 0;
+            alignment: end;
+            spacing: 8px;
+            VerticalLayout { alignment: center; Dot { mark: status.tone == Tone.clay ? Theme.warn : status.tone == Tone.off ? Theme.edge : Theme.good; } }
+            Text { text: status.line; color: Theme.soft; font-size: 15px; vertical-alignment: center; }
+        }
+    }
+    Rectangle { height: narrow ? 26px : 44px; }
+    if !wrong: VerticalLayout {
+        Text {
+            text: status.big;
+            color: Theme.text;
+            font-family: "Barlow Condensed";
+            font-size: narrow ? 80px : 116px;
+            font-weight: 600;
+            height: narrow ? 76px : 108px;
+            vertical-alignment: center;
+            accessible-role: AccessibleRole.text;
+            accessible-label: status.big + " " + status.caption;
+        }
+        Text { text: status.caption; color: Theme.soft; font-size: 16px; wrap: word-wrap; }
+    }
+    if wrong: VerticalLayout {
+        spacing: 8px;
+        Text { text: status.problem; color: Theme.text; font-size: narrow ? 26px : 32px; font-weight: 600; wrap: word-wrap; }
+        Text { text: status.problem-text; color: Theme.soft; font-size: 16px; wrap: word-wrap; }
+    }
+    if status.left >= 0 && !wrong: VerticalLayout {
+        padding-top: 22px;
+        Rectangle {
+            height: 3px;
+            background: Theme.line;
+            Rectangle { x: 0; width: parent.width * status.left; background: Theme.accent; }
+        }
+    }
+    Rectangle { height: 24px; }
     VerticalLayout {
-        padding-left: gutter;
-        padding-right: gutter;
-        padding-top: narrow ? 20px : 28px;
-        padding-bottom: narrow ? 22px : 30px;
-        spacing: 12px;
-        HorizontalLayout {
-            spacing: 16px;
-            Text { horizontal-stretch: 1; min-width: 0px; text: status.network; color: #ffffff; font-size: 17px; font-weight: 600; overflow: elide; }
-            if status.line != status.big: Text { text: status.line; color: #ffffff; font-size: 17px; }
-        }
-        if !wrong: VerticalLayout {
-            Text {
-                text: status.big;
-                color: #ffffff;
-                font-family: "Barlow Condensed";
-                font-size: narrow ? 78px : 112px;
-                font-weight: 600;
-                height: narrow ? 82px : 116px;
-                vertical-alignment: center;
-                accessible-role: text;
-                accessible-label: status.big + " " + status.caption;
-            }
-            Text { text: status.caption; color: #ffffff; font-size: 16px; wrap: word-wrap; }
-        }
-        if wrong: VerticalLayout {
-            spacing: 6px;
-            Text { text: status.problem; color: #ffffff; font-size: narrow ? 25px : 32px; font-weight: 600; wrap: word-wrap; }
-            Text { text: status.problem-text; color: #ffffff; font-size: 16px; wrap: word-wrap; }
-        }
-        if status.left >= 0 && !wrong: Rectangle {
-            height: 16px;
-            Rectangle { height: 3px; background: #ffffff59; }
-            Rectangle { x: 0; height: 3px; width: ball.x; background: #ffffff; }
-            ball := Rectangle { x: (parent.width - self.width) * status.left; width: 16px; height: 16px; border-radius: 8px; background: Theme.ball; }
-        }
+        spacing: 10px;
         @children
     }
+    Rectangle { height: narrow ? 16px : 24px; }
 }
 
 export component AppWindow inherits Window {
@@ -250,9 +267,11 @@ export component AppWindow inherits Window {
     in property <bool> phone;
     in property <bool> old-version;
     in property <string> version;
-    property <bool> narrow: root.width < 620px;
+    property <bool> narrow: root.width < 720px;
+    property <length> page-width: narrow ? root.width : root.width - (first ? 0px : 208px);
+    property <bool> first: tab == Tab.setup || tab == Tab.welcome;
     property <string> start-label: phone ? "Start when the phone starts" : "Start when I sign in";
-    property <length> gutter: narrow ? 18px : max(32px, (root.width - 760px) / 2);
+    property <length> gutter: narrow ? 20px : max(36px, (page-width - 680px) / 2);
     property <[{tab: Tab, text: string, icon: image}]> tabs: [
         { tab: Tab.status, text: "Status", icon: @image-url("icons/status.svg") },
         { tab: Tab.networks, text: "Networks", icon: @image-url("icons/networks.svg") },
@@ -275,42 +294,55 @@ export component AppWindow inherits Window {
     padding-left: root.safe-area-insets.left;
     padding-right: root.safe-area-insets.right;
     padding-bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
-    if tab != Tab.setup && tab != Tab.welcome && !narrow: Rectangle {
-        height: 57px;
-        HorizontalLayout {
-            padding-left: gutter;
-            padding-right: gutter - 14px;
-            spacing: 10px;
-            VerticalLayout { alignment: center; Image { width: 24px; height: 24px; source: @image-url("icon.svg"); } }
-            Text { horizontal-stretch: 1; text: "Auto Login"; color: Theme.text; font-size: 17px; font-weight: 600; vertical-alignment: center; }
-            HorizontalLayout {
-                for t in tabs: Tab-button { text: t.text; active: shows(t.tab); dot: t.tab == Tab.help && reports.length > 0; clicked => { open-tab(t.tab); } }
-            }
-        }
-        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
-    }
     HorizontalLayout {
         vertical-stretch: 1;
+        if !first && !narrow: Rectangle {
+            width: 208px;
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+            VerticalLayout {
+                padding: 12px;
+                padding-top: 18px;
+                spacing: 2px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-bottom: 18px;
+                    spacing: 10px;
+                    VerticalLayout { alignment: center; Logo { width: 20px; } }
+                    Text { horizontal-stretch: 1; text: "Auto Login"; color: Theme.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+                }
+                for t in tabs: Tab-button { text: t.text; icon: t.icon; active: shows(t.tab); dot: t.tab == Tab.help && reports.length > 0; clicked => { open-tab(t.tab); } }
+                Rectangle { vertical-stretch: 1; }
+                // The status, on every other page.
+                if tab != Tab.status: HorizontalLayout {
+                    padding-left: 12px;
+                    padding-bottom: 6px;
+                    spacing: 9px;
+                    Rectangle { width: 8px; Dot { y: 6px; mark: status.tone == Tone.clay ? Theme.warn : status.tone == Tone.off ? Theme.edge : Theme.good; } }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Text { min-width: 0px; text: status.network; color: Theme.text; font-size: 14px; overflow: elide; }
+                        Text { min-width: 0px; text: status.line; color: Theme.soft; font-size: 14px; overflow: elide; }
+                    }
+                }
+            }
+        }
         if tab == Tab.status: Page {
-            gutter: 0px;
-            top: 0px;
-            Scoreboard {
+            gutter: root.gutter;
+            top: narrow ? 20px : 36px;
+            Now {
                 status: root.status;
-                gutter: root.gutter;
                 narrow: root.narrow;
                 if status.vpn-portal != "": Buttons {
-                    Btn { on-color: true; text: status.vpn-waiting ? (phone ? "I've done it, check again" : "I've added it, check again") : "Check again"; primary: true; clicked => { vpn-action(0, status.vpn, status.vpn-portal); } }
-                    if status.vpn-waiting: Btn { on-color: true; text: "Don't use with this VPN"; clicked => { vpn-action(1, status.vpn, status.vpn-portal); } }
+                    Btn { text: status.vpn-waiting ? (phone ? "I've done it, check again" : "I've added it, check again") : "Check again"; primary: true; clicked => { vpn-action(0, status.vpn, status.vpn-portal); } }
+                    if status.vpn-waiting: Btn { text: "Don't use with this VPN"; clicked => { vpn-action(1, status.vpn, status.vpn-portal); } }
                 }
                 if !status.needs-password: Buttons {
-                    if !status.running: Btn { on-color: true; text: "Start automatic login"; primary: true; clicked => { start-watcher(); } }
-                    if status.running && !status.paused: Btn { on-color: true; text: "Log in now"; primary: status.vpn-portal == ""; clicked => { login-now(); } }
-                    if status.running: Btn { on-color: true; text: status.paused ? "Resume" : "Pause"; primary: status.paused; clicked => { set-paused(!status.paused); } }
+                    if !status.running: Btn { text: "Start automatic login"; primary: true; clicked => { start-watcher(); } }
+                    if status.running && !status.paused: Btn { text: "Log in now"; primary: status.vpn-portal == ""; clicked => { login-now(); } }
+                    if status.running: Btn { text: status.paused ? "Resume" : "Pause"; primary: status.paused; clicked => { set-paused(!status.paused); } }
                 }
             }
             VerticalLayout {
-                padding-left: root.gutter;
-                padding-right: root.gutter;
                 spacing: 16px;
                 if error != "": Banner { text: error; }
                 if status.vpn-portal != "" && saved != "": Note { text: saved; }
@@ -325,18 +357,21 @@ export component AppWindow inherits Window {
                     HorizontalLayout { alignment: start; Btn { text: "Save and log in"; primary: true; clicked => { save-password(new-password.text); new-password.text = ""; } } }
                     Note { font-size: 14px; text: "Your password stays on this device, in the system's password store. It's sent only to your portal when you log in, never to anyone else on the internet."; }
                 }
-                List {
-                    if reports.length > 0: Row {
+                if reports.length > 0: List {
+                    Row {
                         label: reports[0].title;
                         note: "Nothing has been sent. Read the report first.";
                         mark: Theme.warn;
+                        last: true;
                         Btn { text: "Read report"; clicked => { open-report(0); } }
                     }
+                }
+                List {
                     Row { label: "Internet"; value: status.internet; }
-                    Row { label: "Portal"; value: status.portal; }
+                    Row { label: "Automatic login"; value: status.paused ? "Paused" : status.running ? "Running" : "Not running"; }
                     if status.vpn != "": Row { label: "VPN"; value: status.vpn; }
                     if status.vpn != "": Row { label: "Direct access to the portal"; value: status.direct; }
-                    Row { label: "Automatic login"; value: status.paused ? "Paused" : status.running ? "Running" : "Not running"; last: true; }
+                    Row { label: "Portal"; value: status.portal; last: true; }
                 }
             }
         }
@@ -345,10 +380,11 @@ export component AppWindow inherits Window {
             gutter: root.gutter;
             Title { text: "Networks"; }
             if error != "": Banner { text: error; }
-            List {
+            if networks.length > 0: List {
                 for n[i] in networks: Row {
                     label: n.name;
                     note: n.portal;
+                    last: i == networks.length - 1;
                     Btn { text: "Edit"; accessible-label: "Edit " + n.name; clicked => { edit-network(n.name); } }
                     VerticalLayout { alignment: center; Switch { label: n.name; checked: n.enabled; toggled(on) => { toggle-network(n.name, on); } } }
                 }
@@ -463,7 +499,7 @@ export component AppWindow inherits Window {
             gutter: root.gutter;
             Title { text: "Activity"; }
             if error != "": Banner { text: error; }
-            List {
+            if health.length > 0: List {
                 for h[i] in health: Row { label: h.name; note: h.detail + (h.since != "" ? " · " + h.since : ""); value: say(h.mark); mark: paint(h.mark); last: i == health.length - 1; }
             }
             Rectangle { height: 6px; }
@@ -474,7 +510,7 @@ export component AppWindow inherits Window {
                 if saved != "": Text { text: saved; color: Theme.soft; vertical-alignment: center; font-size: 15px; }
             }
             if log.length == 0: Note { text: only-problems ? "No problems." : "Nothing yet."; }
-            List {
+            if log.length > 0: List {
                 for l[i] in log: Row { label: l.text; note: l.when; mark: l.mark == Mark.good ? transparent : paint(l.mark); last: i == log.length - 1; }
             }
             if log-folder != "": Note { font-size: 14px; text: "Log and crash files are in " + log-folder; }
@@ -485,7 +521,7 @@ export component AppWindow inherits Window {
             Title { text: report-headline; }
             Note { text: "Sorry about that. This report can help fix it. Usernames, networks and addresses are left out, but read it before you send it: anyone can see issues on GitHub."; }
             if error != "": Banner { text: error; }
-            Field { label: "Title"; text <=> report-title; }
+            Field { label: "Title"; prose: true; text <=> report-title; }
             Area { label: "Report"; text <=> report-text; tall: 300px; }
             Buttons {
                 Btn { text: "Send on GitHub"; primary: true; enabled: report-title != ""; clicked => { send-report(); } }
@@ -513,7 +549,7 @@ export component AppWindow inherits Window {
             Heading { text: "Feedback"; }
             Note { text: feedback-kind == Kind.idea ? "What would make this app better for you?" : feedback-kind == Kind.bug ? "What went wrong, and what did you expect instead?" : "Code, a design, a translation or a test on your network: say what you'd like to do."; }
             HorizontalLayout { alignment: start; Choice { options: ["Idea", "Problem", "Contribute"]; chosen: feedback-kind == Kind.idea ? 0 : feedback-kind == Kind.bug ? 1 : 2; picked(i) => { feedback-kind = i == 0 ? Kind.idea : i == 1 ? Kind.bug : Kind.contribute; } } }
-            Field { label: "Title"; text <=> feedback-title; }
+            Field { label: "Title"; prose: true; text <=> feedback-title; }
             Area { label: "Details"; text <=> feedback-text; tall: 130px; }
             List {
                 Row { label: "Include the app version and system"; last: true; Switch { label: "Include the app version and system"; checked: feedback-details; toggled(on) => { feedback-details = on; } } }
@@ -532,9 +568,9 @@ export component AppWindow inherits Window {
         }
 
         if tab == Tab.welcome: Page {
-            gutter: narrow ? 18px : max(30px, (root.width - 600px) / 2);
-            top: narrow ? 28px : 48px;
-            HorizontalLayout { alignment: start; Image { width: 48px; height: 48px; source: @image-url("icon.svg"); } }
+            gutter: narrow ? 18px : max(30px, (page-width - 560px) / 2);
+            top: narrow ? 28px : 44px;
+            HorizontalLayout { alignment: start; Logo { width: 40px; } }
             Title { text: "This app uses the internet"; }
             Note { text: "It works in the background to keep you logged in. Here is everything it sends, so you can decide."; }
             List {
@@ -557,7 +593,7 @@ export component AppWindow inherits Window {
             HorizontalLayout {
                 alignment: center;
                 VerticalLayout {
-                    width: min(560px, root.width - (narrow ? 36px : 60px));
+                    width: min(560px, page-width - (narrow ? 36px : 60px));
                     spacing: 16px;
 
                     if step == Step.find: VerticalLayout {
@@ -627,7 +663,7 @@ export component AppWindow inherits Window {
             }
         }
     }
-    if tab != Tab.setup && tab != Tab.welcome && narrow: Rectangle {
+    if !first && narrow: Rectangle {
         Rectangle { y: 0; height: 1px; background: Theme.line; }
         HorizontalLayout {
             for t in tabs: Tab-button { small: true; text: t.text; icon: t.icon; dot: t.tab == Tab.help && reports.length > 0; active: shows(t.tab); clicked => { open-tab(t.tab); } }

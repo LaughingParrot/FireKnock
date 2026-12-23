@@ -159,20 +159,22 @@ not treated as a FortiGate login.
 
 ## Window
 
-```
-+-- Fortinet Auto Login ---------------------------+
-| BITS Pilani                          [ Enabled ] |
-| Online - logged in 1 h 12 min ago                |
-| Next login expected in about 2 h 48 min          |
-| Direct Wi-Fi access: Available                   |
-|                                                  |
-| [ Log in now ]  [ Pause ]                        |
-|--------------------------------------------------|
-| Networks | Settings | Log                        |
-+--------------------------------------------------+
-```
+Pages: Status, Networks (with VPNs), Activity, Settings and Help, plus setup. The
+window can be closed at any time without stopping the watcher.
 
-The window can be closed at any time without stopping the watcher.
+- **First start.** A notice lists what the app sends and why. Nothing is sent and
+  no login starts until the user agrees. Declining quits the app.
+- **Look.** Minimal and flat: no gradients, shadows, cards or decoration. Type, space
+  and thin lines give the structure. A side bar holds the pages, or a bar at the
+  bottom on a phone. The largest thing on the Status page is the time left. A
+  problem is said in words, with a red dot, so colour is never the only sign.
+  Nothing moves while idle.
+- **Colours.** Black, white and grey, with one accent colour for the time left and
+  what is switched on. Light, dark or matching the system. The accent is orange, or
+  comes from the system's own colour, as in Material You, if the user turns that
+  on. Tests check that text stays readable with any colour.
+- **Passwords.** Wherever one is entered, a note says it stays on the device and is
+  sent only to the portal.
 
 ## Security and privacy
 
@@ -250,6 +252,37 @@ counts while the internet is down.
   will succeed. If the login page doesn't provide the token directly, ask the
   user to add the check website to the exception too.
 
+### What VPNs are built on
+
+The clients differ, but they share two layers:
+
+- **The tunnel.** WireGuard (Mullvad, Proton VPN, Tailscale, NordLynx), OpenVPN or
+  MASQUE (Cloudflare WARP), over a virtual adapter. On Windows, that adapter is
+  often Wintun or WireGuard's own driver. Traffic enters it because of routes, and attaching a connection
+  to the Wi-Fi adapter goes past any route.
+- **The kill switch.** The system's own firewall: Windows Filtering Platform on
+  Windows, nftables on Linux and pf on macOS. It sees every connection, whichever
+  adapter it's attached to, and changing its rules needs administrator rights.
+
+So the first layer can be passed by this app alone, and the second can't. This
+was checked at both layers:
+
+| Test | Private portal | Public portal |
+|---|---|---|
+| WireGuard on Linux, taking all traffic | Reached | Reached |
+| The same with an nftables kill switch | Blocked | Blocked |
+| The kill switch allows private addresses | Reached | Blocked |
+| The kill switch allows the portal | Reached | Reached |
+| Cloudflare WARP on Windows, consumer version | Reached | Blocked by its firewall |
+
+The Linux tests ran in separate network namespaces, with the portal's side
+recording where each connection came from. The WARP test used a private router
+address and public test pages. To repeat it with any VPN, run
+`cargo run -p fortinet-core --example past_vpn`.
+
+WARP also points every adapter's DNS setting at itself. The app then asks the DNS
+server the Wi-Fi announced, or the router.
+
 ### Known VPNs
 
 Attaching a connection to the Wi-Fi adapter already keeps it out of the VPN's
@@ -263,7 +296,7 @@ another adapter. What their public source code allows:
 | WireGuard for Windows | On if a tunnel with one peer takes all traffic | Nothing, except clearing "Block untunneled traffic" |
 | Tailscale | Only with an exit node | Local network access for the exit node |
 | OpenVPN | Only if the server asks for it (`block-local`) | Nothing. If only DNS is blocked, the saved address is used |
-| Cloudflare WARP | Not open source | Its list of excluded addresses |
+| Cloudflare WARP | On in the tested version. Not open source | Its list of excluded addresses. Private addresses are on it by default |
 
 Most portals have a private address, so a local network setting is often enough.
 When the VPN is recognised, the warning names its setting. The app never changes
@@ -315,6 +348,21 @@ Kotlin part connects to Android's own services.
 
 The two-program split applies to desktop only. On Android, the service and the
 screens are parts of one app.
+
+## Logs, health and reports
+
+- **Log.** `app.log` in the app's folder, shared by both programs, with three older
+  files of 256 KB each. Every line has a time, level, program and part. Passwords,
+  tokens and usernames are left out.
+- **Health.** Each part reports Good, Not in use, Needs attention or Not working,
+  with the reason and since when.
+- **Crashes.** A crash, a freeze or a lasting problem leaves a file with its
+  version, system, trace and last log lines. At most 20 are kept.
+- **Reports.** The next start mentions what happened and offers a report. The user
+  can edit, send or dismiss it. Sending opens a filled-in GitHub issue, which the
+  user submits with their own account. The app doesn't submit by itself, because
+  that would need a secret key inside every copy of it.
+- **Feedback.** Ideas, problems and offers to help go the same way.
 
 ## Diagnostics
 

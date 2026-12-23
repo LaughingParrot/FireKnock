@@ -1,42 +1,38 @@
-//! Material You colours: everything is derived from one colour of the user's
-//! system. Each role has a fixed lightness, so text stays readable whatever
-//! that colour is.
+//! One accent colour on neutral greys. With the user's system colours, as in
+//! Material You, the accent comes from the system. Each role has a fixed
+//! lightness, so everything stays readable whatever that colour is.
 use slint::Color;
 
-/// Used when the user turned the system's colours off.
-pub const COURT: Color = Color::from_rgb_u8(0x1d, 0x5f, 0xc9);
+/// Asks for the app's own orange instead of the system's colour.
+pub const OWN: Color = Color::from_rgb_u8(0xf0, 0x4e, 0x23);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
     pub bg: Color,
+    /// Under the pointer, or chosen.
     pub raised: Color,
     pub line: Color,
     pub edge: Color,
     pub text: Color,
     pub soft: Color,
+    /// For the time left and switches, never for words.
     pub accent: Color,
-    pub court: Color,
-    pub pill: Color,
-    pub off: Color,
 }
 
 pub fn derive(seed: Color, dark: bool) -> Colors {
     let (strong, hue) = chroma_and_hue(seed);
     // A grey system colour stays grey. Others get enough colour to be seen.
     let strong = if strong < 0.02 { strong } else { strong.clamp(0.09, 0.17) };
-    let faint = |most: f32| (strong * 0.08).min(most);
-    let pick = |light: f32, dark_tone: f32, chroma: f32| tone(if dark { dark_tone } else { light }, chroma, hue);
+    let pick = |light: f32, dark_tone: f32| if dark { dark_tone } else { light };
+    let grey = |light: f32, dark_tone: f32| tone(pick(light, dark_tone), 0.003, 4.9);
     Colors {
-        bg: pick(99.0, 7.0, faint(0.006)),
-        raised: pick(94.0, 17.0, faint(0.014)),
-        line: pick(89.0, 22.0, faint(0.014)),
-        edge: pick(52.0, 58.0, faint(0.014)),
-        text: pick(10.0, 95.0, faint(0.01)),
-        soft: pick(35.0, 75.0, faint(0.014)),
-        accent: pick(40.0, 78.0, strong),
-        court: pick(40.0, 38.0, strong),
-        pill: pick(90.0, 27.0, strong * 0.4),
-        off: pick(33.0, 24.0, faint(0.014)),
+        bg: grey(100.0, 6.0),
+        raised: grey(95.5, 14.0),
+        line: grey(91.0, 18.0),
+        edge: grey(56.0, 50.0),
+        text: grey(7.0, 95.0),
+        soft: grey(40.0, 66.0),
+        accent: if seed == OWN { OWN } else { tone(pick(50.0, 66.0), strong, hue) },
     }
 }
 
@@ -100,27 +96,22 @@ mod tests {
     #[test]
     fn text_is_readable_with_every_system_colour() {
         let white = Color::from_rgb_u8(255, 255, 255);
-        for r in (0..=255).step_by(51) {
-            for g in (0..=255).step_by(51) {
-                for b in (0..=255).step_by(51) {
-                    for dark in [false, true] {
-                        let seed = Color::from_rgb_u8(r, g, b);
-                        let c = derive(seed, dark);
-                        for (name, a, b, least) in [
-                            ("text", c.text, c.bg, 7.0),
-                            ("text on raised", c.text, c.raised, 7.0),
-                            ("soft", c.soft, c.bg, 4.5),
-                            ("soft on raised", c.soft, c.raised, 4.5),
-                            ("accent", c.accent, c.bg, 4.5),
-                            ("white on court", white, c.court, 4.5),
-                            ("white on off", white, c.off, 4.5),
-                            ("text on pill", c.text, c.pill, 4.5),
-                            ("edges", c.edge, c.bg, 3.0),
-                        ] {
-                            let got = contrast(a, b);
-                            assert!(got >= least, "{name} has {got} with {seed:?}, dark {dark}");
-                        }
-                    }
+        let steps = || (0..=255).step_by(51);
+        let seeds = steps().flat_map(|r| steps().flat_map(move |g| steps().map(move |b| Color::from_rgb_u8(r, g, b))));
+        for seed in seeds.chain([OWN]) {
+            for dark in [false, true] {
+                let c = derive(seed, dark);
+                for (name, a, b, least) in [
+                    ("text", c.text, c.bg, 7.0),
+                    ("text on raised", c.text, c.raised, 7.0),
+                    ("soft", c.soft, c.bg, 4.5),
+                    ("soft on raised", c.soft, c.raised, 4.5),
+                    ("edges", c.edge, c.bg, 3.0),
+                    ("the time left", c.accent, c.bg, 3.0),
+                    ("a switch's knob", if dark { c.bg } else { white }, c.accent, 3.0),
+                ] {
+                    let got = contrast(a, b);
+                    assert!(got >= least, "{name} has {got} with {seed:?}, dark {dark}");
                 }
             }
         }

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="court">#1d5fc9</color>
-    <color name="page">#151719</color>
+    <color name="court">#f04e23</color>
+    <color name="icon">#18181b</color>
+    <color name="page">#131316</color>
     <style name="App" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/page</item>
         <item name="android:statusBarColor">@color/page</item>

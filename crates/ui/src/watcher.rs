@@ -94,6 +94,9 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
 
 /// Opens a page in the user's browser.
 pub fn open_link(link: &str) -> Result<(), String> {
+    if !link.starts_with("https://") {
+        return Err("not a web page".into());
+    }
     // Tests read the link instead.
     #[cfg(debug_assertions)]
     if let Some(file) = std::env::var_os("FORTINET_TEST_LINK") {

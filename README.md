@@ -6,8 +6,8 @@ preset.
 
 > **Not yet tested on a real FortiGate.** So far, logins have been tested only
 > against a simulated portal, on Windows and in an Android emulator. The
-> background part's tests also pass on Ubuntu. Not tested yet: a real VPN, the
-> Windows installer, the Linux window, and anything on macOS. See the
+> background part's tests also pass on Ubuntu. Not tested yet: a real phone, the
+> Linux window, and anything on macOS. See the
 > [design](docs/superpowers/specs/2026-12-23-rust-fortinet-login-design.md).
 
 ## Install
@@ -92,6 +92,21 @@ For Mullvad, Proton VPN, Tailscale, WireGuard and Cloudflare WARP, the warning
 names the setting to change. Often it's the one that allows your local network,
 because most portals have a private address.
 
+Cloudflare WARP has been tested on Windows: portals with a private address can be
+reached while it's connected, and public ones need an exclusion.
+
+## When something goes wrong
+
+**Help** in the app shows how each part is doing, such as the internet, portal,
+passwords and notifications, with the recent log. Without the window, use
+`fortinet-watcher health` and `fortinet-watcher log`.
+
+If the app crashed or a login keeps failing, it offers a report the next time you
+open it. You can edit the report, send it or dismiss it. Sending opens a filled-in
+issue on GitHub in your browser, and nothing is public until you submit it there.
+Names, addresses and usernames are taken out first, but read it before you submit.
+You can also suggest an idea, report a problem or offer to help from **Help**.
+
 ## Report a portal that doesn't work
 
 While connected to the Wi-Fi and logged out, run `fortinet-watcher diagnose`. It
@@ -107,7 +122,11 @@ names of your network adapters.
 - Certificates are always checked. You can approve one specific certificate, but
   you can't turn the check off.
 - The app contacts only your portal, DNS and the check website, which you can
-  change in the settings. It has no analytics.
+  change in the settings. It has no analytics. When you first open it, it lists
+  what it sends, and it does nothing until you agree.
+- Logs, crash reports and settings stay on your device, in your account's
+  own app folder.
+- Every build checks the app's libraries for known weaknesses.
 
 ## Development
 
@@ -118,7 +137,8 @@ cargo clippy --all-targets
 
 ## Licence
 
-[CC BY 4.0](LICENSE). Third-party libraries keep their own licences.
+[CC BY 4.0](LICENSE). Third-party libraries keep their own licences. The Barlow
+typeface is under the [SIL Open Font License](crates/ui/ui/fonts/OFL.txt).
 
 This project isn't affiliated with or endorsed by Fortinet, Inc. Fortinet and
 FortiGate are trademarks of Fortinet, Inc.

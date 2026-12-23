@@ -29,19 +29,10 @@ fn main() {
     let ui = AppWindow::new().unwrap();
     ui.show().unwrap();
     let dark = std::env::args().nth(2).is_some_and(|a| a == "dark");
-    let seed = std::env::args().nth(3).and_then(|t| u32::from_str_radix(&t, 16).ok()).map_or(palette::COURT, |c| slint::Color::from_argb_encoded(0xff00_0000 | c));
+    let seed = std::env::args().nth(3).and_then(|t| u32::from_str_radix(&t, 16).ok()).map_or(palette::OWN, |c| slint::Color::from_argb_encoded(0xff00_0000 | c));
     let (t, c) = (ui.global::<Theme>(), palette::derive(seed, dark));
     t.set_choice(if dark { slint::language::ColorScheme::Dark } else { slint::language::ColorScheme::Light });
-    t.set_bg(c.bg);
-    t.set_raised(c.raised);
-    t.set_line(c.line);
-    t.set_edge(c.edge);
-    t.set_text(c.text);
-    t.set_soft(c.soft);
-    t.set_accent(c.accent);
-    t.set_court(c.court);
-    t.set_pill(c.pill);
-    t.set_off(c.off);
+    put_colors(&t, &c);
     ui.set_check_website("connectivitycheck.gstatic.com".into());
     ui.set_tab(Tab::Welcome);
     let save = |name: &str, width: u32, height: u32, scale: f32| {
@@ -164,7 +155,7 @@ fn main() {
     ui.set_status(view("rejected", true, false));
     phone("phone-rejected");
     let mut v = forms::status(&config, Some(&State { status: "online".into(), vpn: Some("Unknown VPN".into()), direct: Some(false), ..State::default() }), &Memory::default(), true, false, 0);
-    (v.vpn_portal, v.vpn_waiting) = ("x".into(), true);
+    (v.vpn_portal, v.vpn_waiting, v.tone) = ("x".into(), true, Tone::Clay);
     (v.problem, v.problem_text) = ("Your VPN blocks automatic login".into(), "In your VPN's settings, leave Fortinet Auto Login out of the VPN. This is often called split tunnelling or excluded apps.".into());
     ui.set_status(v);
     phone("phone-vpn");

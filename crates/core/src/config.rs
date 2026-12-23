@@ -110,7 +110,7 @@ fn session_minutes() -> u64 {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { notifications: true, problem_reports: true, detailed_log: false, theme: Theme::System, system_colors: true, stop_after_rejected: 1, stop_after_unexpected: 5, check: Check::default(), timing: Timing::default(), profiles: Vec::new() }
+        Self { notifications: true, problem_reports: true, detailed_log: false, theme: Theme::System, system_colors: false, stop_after_rejected: 1, stop_after_unexpected: 5, check: Check::default(), timing: Timing::default(), profiles: Vec::new() }
     }
 }
 impl Default for Check {

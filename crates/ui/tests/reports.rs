@@ -109,8 +109,14 @@ fn the_user_decides_about_everything_that_is_sent() {
     assert!(!store.config().unwrap().system_colors);
     assert_eq!(store.config().unwrap().profiles.len(), 1);
 
-    // Damaged settings show up in the health list.
+    // The side bar's status changes on every page.
     press(&ui, "Activity");
+    store.set_paused(true).unwrap();
+    wait(&ui, "the pause on another page", |ui| ui.get_status().paused);
+    store.set_paused(false).unwrap();
+    wait(&ui, "the end of the pause", |ui| !ui.get_status().paused);
+
+    // Damaged settings show up in the health list.
     std::fs::write(store.config_path(), "oops = [").unwrap();
     wait(&ui, "the damage", |ui| ui.get_health().iter().any(|h| h.name == "Settings" && h.mark == Mark::Failed));
     ui.invoke_copy_log();

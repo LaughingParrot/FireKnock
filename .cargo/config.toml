@@ -1,0 +1,4 @@
+# The C runtime goes inside the programs, since some PCs don't have it.
+# Control Flow Guard makes memory bugs harder to exploit.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-Ctarget-feature=+crt-static", "-Ccontrol-flow-guard"]

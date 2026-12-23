@@ -484,3 +484,15 @@ fn keepalives_are_sent_when_asked_for() {
     }
     assert_eq!(portal.posts.load(SeqCst), 1);
 }
+
+/// Usernames and logs are nobody else's business.
+#[cfg(unix)]
+#[test]
+fn other_accounts_cannot_read_the_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let app = App::new();
+    std::fs::set_permissions(app.folder.path().join("data"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    app.say(&["status"], "");
+    let mode = std::fs::metadata(app.folder.path().join("data")).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+}

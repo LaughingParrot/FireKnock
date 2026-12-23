@@ -274,7 +274,7 @@ impl std::fmt::Write for Fixed {
 
 #[cfg_attr(target_os = "android", allow(dead_code))]
 impl Fixed {
-    fn new() -> Self {
+    const fn new() -> Self {
         Self { bytes: [0; 3000], len: 0 }
     }
     fn text(&self) -> &[u8] {
@@ -367,6 +367,13 @@ mod native {
     use std::os::unix::ffi::OsStrExt;
 
     static READY: OnceLock<(CString, String)> = OnceLock::new();
+    /// Not on the stack, because the spare one a crash runs on is small.
+    struct Text(std::cell::UnsafeCell<Fixed>);
+    // SAFETY: only the first crash uses it, and `REPORTED` lets only one through.
+    unsafe impl Sync for Text {}
+    static TEXT: Text = Text(std::cell::UnsafeCell::new(Fixed::new()));
+    /// Room for finding the trace. Rust's own spare stack has about 8 KB.
+    const SPARE: usize = 128 * 1024;
     const SIGNALS: [(c_int, &str); 6] = [
         (libc::SIGSEGV, "used memory it doesn't own"),
         (libc::SIGBUS, "used memory it can't reach"),
@@ -410,6 +417,11 @@ mod native {
             // The first call loads a library, which mustn't happen in the handler.
             #[cfg(any(target_env = "gnu", target_vendor = "apple"))]
             backtrace([std::ptr::null_mut(); 1].as_mut_ptr(), 1);
+            let spare = libc::mmap(std::ptr::null_mut(), SPARE, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0);
+            if spare != libc::MAP_FAILED {
+                // Never freed, since this thread, the main one, needs it to the end.
+                libc::sigaltstack(&libc::stack_t { ss_sp: spare, ss_flags: 0, ss_size: SPARE }, std::ptr::null_mut());
+            }
             for (signal, _) in SIGNALS {
                 let mut action: libc::sigaction = std::mem::zeroed();
                 action.sa_sigaction = fault as extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void) as usize;
@@ -424,7 +436,8 @@ mod native {
         if !REPORTED.swap(true, Ordering::SeqCst)
             && let Some((path, head)) = READY.get()
         {
-            let mut out = Fixed::new();
+            // SAFETY: only the first crash gets here, so nothing else uses it.
+            let out = unsafe { &mut *TEXT.0.get() };
             let meaning = SIGNALS.iter().find(|(s, _)| *s == signal).map_or("", |(_, m)| m);
             // SAFETY: the system passes valid details, and every buffer has its length given.
             unsafe {

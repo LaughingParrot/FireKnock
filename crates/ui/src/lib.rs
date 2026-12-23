@@ -68,6 +68,16 @@ fn open(store: &Store) -> Result<(), String> {
     Ok(())
 }
 
+pub fn put_colors(theme: &Theme, c: &palette::Colors) {
+    theme.set_bg(c.bg);
+    theme.set_raised(c.raised);
+    theme.set_line(c.line);
+    theme.set_edge(c.edge);
+    theme.set_text(c.text);
+    theme.set_soft(c.soft);
+    theme.set_accent(c.accent);
+}
+
 /// Colours the window as chosen. The title bar and Android's own bars don't
 /// follow by themselves.
 fn paint(ui: &AppWindow, choice: Choice) {
@@ -106,19 +116,10 @@ fn paint(ui: &AppWindow, choice: Choice) {
     if theme.get_choice() != scheme {
         theme.set_choice(scheme);
     }
-    let seed = if ui.get_system_colors() { theme.get_seed() } else { palette::COURT };
+    let seed = if ui.get_system_colors() { theme.get_seed() } else { palette::OWN };
     let c = palette::derive(seed, theme.get_dark());
-    if theme.get_bg() != c.bg || theme.get_court() != c.court || theme.get_accent() != c.accent {
-        theme.set_bg(c.bg);
-        theme.set_raised(c.raised);
-        theme.set_line(c.line);
-        theme.set_edge(c.edge);
-        theme.set_text(c.text);
-        theme.set_soft(c.soft);
-        theme.set_accent(c.accent);
-        theme.set_court(c.court);
-        theme.set_pill(c.pill);
-        theme.set_off(c.off);
+    if theme.get_bg() != c.bg || theme.get_accent() != c.accent {
+        put_colors(&theme, &c);
     }
     #[cfg(target_os = "android")]
     watcher::color_bars(theme.get_dark());
@@ -172,11 +173,12 @@ fn refresh(ui: &AppWindow, store: &Store) {
         Ok(_) if ours => ui.set_error("".into()),
         _ => {}
     }
+    // The side bar shows the status next to every page.
+    if !matches!(ui.get_tab(), Tab::Setup | Tab::Welcome) {
+        let config = store.config().unwrap_or_default();
+        ui.set_status(forms::status(&config, store.state().as_ref(), &store.memory(), store.watcher_running(), store.paused(), now()));
+    }
     match ui.get_tab() {
-        Tab::Status => {
-            let config = store.config().unwrap_or_default();
-            ui.set_status(forms::status(&config, store.state().as_ref(), &store.memory(), store.watcher_running(), store.paused(), now()));
-        }
         Tab::Networks => put(ui.get_vpns(), forms::vpns(&store.config().unwrap_or_default(), &store.memory()), |m| ui.set_vpns(m)),
         Tab::Activity => {
             put(ui.get_health(), forms::health(&health::load(&store.dir), store.watcher_running(), broken.as_deref(), now()), |m| ui.set_health(m));

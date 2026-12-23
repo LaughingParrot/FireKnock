@@ -37,7 +37,7 @@ pub fn adapters() -> Vec<Adapter> {
     #[allow(unused_mut)]
     let mut all: Vec<Adapter> = netdev::get_interfaces()
         .into_iter()
-        .filter(|i| i.is_oper_up() && !i.is_loopback())
+        .filter(|i| connected(i) && !i.is_loopback())
         .map(|i| Adapter {
             index: i.index,
             about: names(&i),
@@ -56,6 +56,13 @@ pub fn adapters() -> Vec<Adapter> {
         all.push(Adapter { index: 0, name: label.clone(), about: label.to_lowercase(), label, physical: false, vpn: true, gateway: false, router: None, ipv4: vec![], dns: vec![] });
     }
     all
+}
+
+/// Linux doesn't know the state of a tunnel, such as WireGuard's or OpenVPN's, and
+/// says so instead of `up`.
+#[cfg(not(target_os = "android"))]
+fn connected(i: &netdev::Interface) -> bool {
+    i.is_oper_up() || cfg!(target_os = "linux") && i.is_up() && i.oper_state == netdev::interface::state::OperState::Unknown
 }
 
 /// The servers to ask past a VPN. Some VPNs, such as Cloudflare WARP, set every

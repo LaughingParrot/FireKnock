@@ -1,6 +1,9 @@
 //! Checks whether the connected VPN lets this app talk straight to your Wi-Fi:
 //! `cargo run -p fortinet-core --example past_vpn`
 //!
+//! After `--`, add `router:port` to try your router too, and an adapter's name if
+//! it isn't found by itself.
+//!
 //! Sends a few small requests to public test pages and one connection to your
 //! router. They hold nothing about you, and your IP address isn't shown.
 use fortinet_core::config::Check;
@@ -17,7 +20,7 @@ fn main() {
     let adapters = net::adapters();
     println!("VPN: {}", vpn::connected(&adapters).unwrap_or("none".into()));
     let plain = Client::new(Duration::from_secs(5));
-    let Some(wifi) = net::physical_adapter(None) else { return println!("No Wi-Fi or cable with a router was found.") };
+    let Some(wifi) = net::physical_adapter(std::env::args().nth(2).as_deref()) else { return println!("No Wi-Fi or cable with a router was found.") };
     let direct = Client { adapter: Some(wifi.clone()), ..plain.clone() };
     let mut seen = Vec::new();
     for (name, client) in [("Normal way", &plain), ("Past the VPN", &direct)] {

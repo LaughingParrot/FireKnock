@@ -82,6 +82,12 @@ impl Store {
             None => default_dir()?,
         };
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        // Other accounts on this computer have no business with usernames and logs.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+        }
         Ok(Self { dir })
     }
 

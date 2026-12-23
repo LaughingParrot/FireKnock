@@ -1,8 +1,7 @@
-import { Palette, TextEdit } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
 
-// Colours of a hard court: the court in play, clay when the user is needed, grey
-// when off. The yellow ball marks the time left, and is used for nothing else.
-// The program derives most of them from the system's own colour.
+// Flat: type, space and thin lines do the work. The one accent colour marks the
+// time left and what is switched on. The program fills in the colours.
 export global Theme {
     // Unknown means the system's choice.
     in-out property <ColorScheme> choice <=> Palette.color-scheme;
@@ -11,19 +10,14 @@ export global Theme {
     property <color> system-accent: Palette.accent-background;
     out property <color> seed: system-accent;
     in property <color> bg: #ffffff;
-    in property <color> raised: #edf1f4;
-    in property <color> line: #dfe5ea;
-    in property <color> edge: #8292a0;
-    in property <color> text: #0f1c26;
-    in property <color> soft: #51616e;
-    in property <color> accent: #1d5fc9;
-    in property <color> court: #1d5fc9;
-    in property <color> pill: #d5e3fb;
-    in property <color> off: #44525e;
-    out property <color> warn: dark ? #ff9a7d : #b23f26;
-    out property <color> good: dark ? #6fd39b : #1c7a47;
-    out property <color> clay: #b23f26;
-    out property <color> ball: #e4f222;
+    in property <color> raised: #f2f2f4;
+    in property <color> line: #e5e5e8;
+    in property <color> edge: #87878c;
+    in property <color> text: #131316;
+    in property <color> soft: #5d5e63;
+    in property <color> accent: #f04e23;
+    out property <color> warn: dark ? #ff7b86 : #bf1734;
+    out property <color> good: dark ? #4ccb86 : #16804a;
 }
 
 export component Title inherits Text {
@@ -48,24 +42,21 @@ export component Note inherits Text {
 export component Btn inherits Rectangle {
     in property <string> text;
     in property <bool> primary;
-    // On a coloured area.
-    in property <bool> on-color;
     in property <bool> enabled: true;
     callback clicked;
-    property <color> base: on-color ? (primary ? #ffffff : transparent) : primary ? Theme.court : Theme.raised;
-    property <color> over: on-color ? (primary ? #e3eaf0 : #ffffff26) : primary ? Theme.court.brighter(12%) : Theme.line;
-    height: 42px;
-    min-width: label.preferred-width + 44px;
+    height: 40px;
+    min-width: label.preferred-width + 34px;
     horizontal-stretch: 0;
-    border-radius: 21px;
-    opacity: enabled ? 1 : 0.45;
-    background: touch.pressed ? over.darker(12%) : touch.has-hover ? over : base;
-    border-width: focus.has-focus ? 2px : on-color && !primary ? 1px : 0px;
-    border-color: on-color ? (primary ? Theme.ball : focus.has-focus ? #ffffff : #ffffff99) : Theme.text;
+    border-radius: 8px;
+    opacity: enabled ? 1 : 0.4;
+    background: primary ? Theme.text : touch.has-hover ? Theme.raised : transparent;
+    border-width: focus.has-focus ? 2px : primary ? 0px : 1px;
+    border-color: focus.has-focus ? (primary ? Theme.accent : Theme.text) : Theme.edge;
     accessible-role: button;
     accessible-label: text;
     accessible-enabled: enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    if (primary && touch.has-hover) || touch.pressed: Rectangle { border-radius: 8px; background: primary ? Theme.bg.with-alpha(touch.pressed ? 0.3 : 0.16) : Theme.line; }
     focus := FocusScope {
         enabled: root.enabled;
         key-pressed(e) => {
@@ -80,7 +71,7 @@ export component Btn inherits Rectangle {
     }
     label := Text {
         text: root.text;
-        color: on-color ? (root.primary ? #0f1c26 : #ffffff) : root.primary ? #ffffff : Theme.text;
+        color: root.primary ? Theme.bg : Theme.text;
         font-size: 15px;
         font-weight: 600;
         horizontal-alignment: center;
@@ -92,12 +83,12 @@ export component Switch inherits Rectangle {
     in property <string> label;
     in property <bool> checked;
     callback toggled(bool);
-    width: 48px;
-    height: 28px;
-    border-radius: 14px;
-    background: checked ? Theme.court : Theme.raised;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: checked ? Theme.accent : transparent;
     border-width: 2px;
-    border-color: focus.has-focus ? Theme.text : checked ? Theme.court : Theme.edge;
+    border-color: focus.has-focus ? Theme.text : checked ? Theme.accent : Theme.edge;
     accessible-role: switch;
     accessible-label: label;
     accessible-checkable: true;
@@ -111,11 +102,11 @@ export component Switch inherits Rectangle {
     }
     Rectangle {
         // Larger when on, so colour isn't the only sign.
-        x: root.checked ? 24px : 7px;
-        width: root.checked ? 20px : 14px;
+        x: root.checked ? 22px : 6px;
+        width: root.checked ? 18px : 14px;
         height: self.width;
         border-radius: self.width / 2;
-        background: root.checked ? #ffffff : Theme.edge;
+        background: root.checked ? Theme.bg : Theme.edge;
         animate x, width { duration: 120ms; }
     }
     TouchArea {
@@ -129,10 +120,10 @@ component Option inherits Rectangle {
     in property <bool> chosen;
     callback clicked;
     min-width: label.preferred-width + 28px;
-    background: chosen ? Theme.pill : transparent;
-    border-radius: 18px;
+    background: chosen ? Theme.text : transparent;
+    border-radius: 6px;
     border-width: focus.has-focus ? 2px : 0px;
-    border-color: Theme.text;
+    border-color: chosen ? Theme.accent : Theme.text;
     accessible-role: radio-button;
     accessible-label: text;
     accessible-checkable: true;
@@ -147,7 +138,7 @@ component Option inherits Rectangle {
     TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     label := Text {
         text: root.text;
-        color: chosen ? Theme.text : Theme.soft;
+        color: chosen ? Theme.bg : Theme.soft;
         font-size: 15px;
         font-weight: chosen ? 600 : 400;
         horizontal-alignment: center;
@@ -160,9 +151,9 @@ export component Choice inherits Rectangle {
     in property <[string]> options;
     in property <int> chosen;
     callback picked(int);
-    height: 42px;
+    height: 40px;
     horizontal-stretch: 0;
-    border-radius: 21px;
+    border-radius: 8px;
     border-width: 1px;
     border-color: Theme.edge;
     HorizontalLayout {
@@ -175,17 +166,18 @@ export component Field inherits VerticalLayout {
     in property <string> label;
     in property <string> hint;
     in property <bool> password;
+    /// Ordinary writing. Otherwise phone keyboards must not change, or learn, what is typed.
+    in property <bool> prose;
     in-out property <string> text <=> input.text;
     callback accepted;
     spacing: 6px;
     alignment: start;
     if label != "": Text { text: label; color: Theme.text; font-size: 15px; font-weight: 600; wrap: word-wrap; }
     Rectangle {
-        height: 42px;
+        height: 40px;
         border-radius: 8px;
-        background: Theme.bg;
         border-width: input.has-focus ? 2px : 1px;
-        border-color: input.has-focus ? Theme.accent : Theme.edge;
+        border-color: input.has-focus ? Theme.text : Theme.edge;
         clip: true;
         TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
         if input.text == "": Text {
@@ -205,8 +197,9 @@ export component Field inherits VerticalLayout {
             single-line: true;
             vertical-alignment: center;
             input-type: root.password ? InputType.password : InputType.text;
-            selection-background-color: Theme.court;
-            selection-foreground-color: #ffffff;
+            input-method-hints: { capitalization: root.prose ? CapitalizationMode.sentences : CapitalizationMode.none, auto-correct: root.prose, auto-complete: root.prose };
+            selection-background-color: Theme.text;
+            selection-foreground-color: Theme.bg;
             accessible-role: text-input;
             accessible-label: root.label;
             accepted => { root.accepted(); }
@@ -227,16 +220,54 @@ export component Area inherits VerticalLayout {
         height: root.tall;
         border-radius: 8px;
         border-width: edit.has-focus ? 2px : 1px;
-        border-color: edit.has-focus ? Theme.accent : Theme.edge;
-        edit := TextEdit {
-            x: 3px;
-            y: 3px;
-            width: parent.width - 6px;
-            height: parent.height - 6px;
-            placeholder-text: root.hint;
-            font-size: 15px;
-            wrap: word-wrap;
-            accessible-label: root.label;
+        border-color: edit.has-focus ? Theme.text : Theme.edge;
+        ContextMenuArea {
+            Menu {
+                MenuItem { title: "Undo"; activated => { edit.undo(); } }
+                MenuItem { title: "Redo"; activated => { edit.redo(); } }
+                MenuSeparator { }
+                MenuItem { title: "Cut"; enabled: edit.has-selection; activated => { edit.cut(); } }
+                MenuItem { title: "Copy"; enabled: edit.has-selection; activated => { edit.copy(); } }
+                MenuItem { title: "Paste"; activated => { edit.paste(); } }
+                MenuItem { title: "Select all"; enabled: edit.text != ""; activated => { edit.select-all(); } }
+            }
+            view := Flickable {
+                x: 12px;
+                y: 10px;
+                width: parent.width - 24px;
+                height: parent.height - 20px;
+                content-height: max(self.height, edit.preferred-height);
+                if edit.text == "": Text { x: 0; y: 0; width: view.width; text: root.hint; color: Theme.soft; font-size: 15px; wrap: word-wrap; }
+                edit := TextInput {
+                    width: view.width;
+                    height: view.content-height;
+                    color: Theme.text;
+                    font-size: 15px;
+                    single-line: false;
+                    wrap: word-wrap;
+                    page-height: view.height;
+                    selection-background-color: Theme.text;
+                    selection-foreground-color: Theme.bg;
+                    accessible-role: text-input;
+                    accessible-label: root.label;
+                    // Keeps the line being written in sight.
+                    cursor-position-changed(at) => {
+                        if at.y + view.content-y < 0px {
+                            view.content-y = -at.y;
+                        } else if at.y + view.content-y > view.height - 22px {
+                            view.content-y = max(view.height - view.content-height, view.height - 22px - at.y);
+                        }
+                    }
+                }
+            }
+        }
+        if view.content-height > view.height + 1px: Rectangle {
+            x: parent.width - 7px;
+            y: view.y - view.content-y / view.content-height * view.height;
+            width: 3px;
+            height: view.height * view.height / view.content-height;
+            border-radius: 1.5px;
+            background: Theme.edge;
         }
     }
 }
@@ -263,8 +294,8 @@ export component CopyRow inherits HorizontalLayout {
             font-size: 15px;
             single-line: true;
             vertical-alignment: center;
-            selection-background-color: Theme.court;
-            selection-foreground-color: #ffffff;
+            selection-background-color: Theme.text;
+            selection-foreground-color: Theme.bg;
             accessible-role: text-input;
             accessible-label: root.label;
         }
@@ -282,6 +313,14 @@ export component Buttons inherits FlexboxLayout {
     spacing: 10px;
 }
 
+export component Dot inherits Rectangle {
+    in property <color> mark;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: mark;
+}
+
 /// One line of a list. Thin lines keep them apart.
 export component Row inherits Rectangle {
     in property <string> label;
@@ -296,8 +335,8 @@ export component Row inherits Rectangle {
         padding-top: 12px;
         padding-bottom: 12px;
         if mark != transparent: Rectangle {
-            width: 9px;
-            Rectangle { y: 6px; width: 9px; height: 9px; border-radius: 4.5px; background: mark; }
+            width: 8px;
+            Dot { y: 6px; mark: root.mark; }
         }
         VerticalLayout {
             alignment: center;
@@ -324,32 +363,29 @@ export component Row inherits Rectangle {
 export component List inherits VerticalLayout { }
 
 /// Something the user must read, on a normal page.
-export component Banner inherits Rectangle {
+export component Banner inherits HorizontalLayout {
     in property <string> title;
     in property <string> text;
-    background: Theme.clay;
-    border-radius: 12px;
+    spacing: 12px;
     accessible-role: AccessibleRole.text;
     accessible-label: title + ". " + text;
+    Rectangle { width: 8px; Dot { y: 6px; mark: Theme.warn; } }
     VerticalLayout {
-        padding: 14px;
+        horizontal-stretch: 1;
         spacing: 2px;
-        if title != "": Text { text: title; color: #ffffff; font-size: 17px; font-weight: 600; wrap: word-wrap; }
-        if root.text != "": Text { text: root.text; color: #ffffff; font-size: 15px; wrap: word-wrap; }
+        if title != "": Text { text: title; color: Theme.warn; font-size: 15px; font-weight: 600; wrap: word-wrap; }
+        if root.text != "": Text { text: root.text; color: Theme.warn; font-size: 15px; wrap: word-wrap; }
     }
 }
 
 export component Busy inherits Rectangle {
-    height: 14px;
+    height: 3px;
     clip: true;
-    Rectangle { height: 3px; background: Theme.line; }
-    // The ball goes from one end to the other and back.
+    background: Theme.line;
     Rectangle {
-        property <float> way: mod(animation-tick(), 2.4s) / 2.4s;
-        width: 14px;
-        height: 14px;
-        x: (parent.width - self.width) * (way < 0.5 ? way * 2 : 2 - way * 2);
-        border-radius: 7px;
+        property <float> way: mod(animation-tick(), 1.6s) / 1.6s;
+        width: parent.width * 0.3;
+        x: way * (parent.width + self.width) - self.width;
         background: Theme.accent;
     }
 }

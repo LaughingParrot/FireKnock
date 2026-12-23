@@ -27,9 +27,11 @@ class WatchService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (watcher?.isAlive == true) {
             Native.wake(false)
+            // Android drops it if it was shown before the user allowed notifications.
+            Native.showOngoing()
             return START_STICKY
         }
-        val notification = Native.ongoing("Starting")
+        val notification = Native.ongoing()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(Native.ONGOING_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {

@@ -34,12 +34,26 @@ fn run(store: &Store, meanwhile: impl FnOnce()) -> Vec<String> {
     user.0.into_inner().unwrap()
 }
 
+/// Answers at once. A closed port can take seconds to refuse, as in WSL.
+fn check_website() -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut c in listener.incoming().flatten() {
+            let _ = c.read(&mut [0; 2000]);
+            let _ = c.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        }
+    });
+    url
+}
+
 #[test]
 fn an_earlier_crash_is_mentioned_once() {
     let folder = tempfile::tempdir().unwrap();
     let store = Store { dir: folder.path().to_path_buf() };
     let mut config = Config::default();
-    config.check.url = "http://127.0.0.1:9/".into();
+    config.check.url = check_website();
     store.save_config(&config).unwrap();
 
     crash::save(&store.dir, crashed("watcher", "a", now() - 9));

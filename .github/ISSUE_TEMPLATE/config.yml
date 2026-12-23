@@ -1,0 +1,2 @@
+# The app opens a filled-in issue without a template.
+blank_issues_enabled: true

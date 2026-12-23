@@ -35,9 +35,10 @@ object Native {
     private fun attempt(action: () -> Unit): String? =
         try { action(); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
 
-    @JvmStatic fun startService(a: String?, b: String?): String? = attempt {
-        app.startForegroundService(Intent(app, WatchService::class.java))
-    }
+    @JvmStatic fun startService(a: String?, b: String?): String? = showService() ?: attempt { MainActivity.askForNotifications() }
+
+    /** Starts the service, or shows its notification again if it's running. */
+    fun showService(): String? = attempt { app.startForegroundService(Intent(app, WatchService::class.java)) }
 
     /** Only web pages, so nothing can start another kind of app through this. */
     @JvmStatic fun openLink(link: String?, b: String?): String? = attempt {
@@ -61,17 +62,22 @@ object Native {
     }
 
     @JvmStatic fun status(text: String?, status: String?): String? = attempt {
-        app.getSystemService(NotificationManager::class.java).notify(ONGOING_ID, ongoing(text!!))
+        said = text!!
+        showOngoing()
         onStatus(status!!)
     }
 
-    fun ongoing(text: String): Notification = notification(ONGOING, "Automatic login", text).setOngoing(true).build()
+    @Volatile private var said = "Starting"
+
+    fun showOngoing() = app.getSystemService(NotificationManager::class.java).notify(ONGOING_ID, ongoing())
+
+    fun ongoing(): Notification = notification(ONGOING, "Automatic login", said).setOngoing(true).build()
 
     private fun notification(channel: String, title: String, text: String): Notification.Builder {
         val open = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_wifi)
-            .setColor(0xFF1D5FC9.toInt())
+            .setColor(0xFFF04E23.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
