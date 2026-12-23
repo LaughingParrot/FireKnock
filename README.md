@@ -42,18 +42,25 @@ This is the real app on Windows with a simulated portal. Long waits are shortene
 
 ## Install
 
-There are no downloads yet, so build it yourself. You need
-[Rust](https://rustup.rs). On Windows, you also need the Visual Studio C++ build
-tools.
+Download the file for your system from the
+[releases page](https://github.com/LaughingParrot/FireKnock/releases). FireKnock
+versions that start with 0 are test versions. Releases 1.0.0 and 1.0.1 are the old
+Python app.
 
-### Windows, macOS and Linux
+| System | File | To install |
+|---|---|---|
+| Windows (64-bit) | `.exe` | Open it. It installs for your account only and needs no administrator |
+| macOS (Apple silicon) | `.dmg` | Open it and drag FireKnock to Applications |
+| Debian, Ubuntu 22.04 or later | `.deb` | `sudo apt install ./<file>` |
+| Other Linux (64-bit Intel or AMD) | `.AppImage` | Allow it to run as a program, then open it |
+| Android 9 or later | `.apk` | Open it, and allow your browser or file app to install apps |
 
-```
-cargo build --release
-```
+Windows and macOS may warn that they don't know the developer, because the app has no
+paid certificate. [Check the download](#signatures) first. Then choose **More info > Run
+anyway** on Windows, or **System Settings > Privacy & Security > Open Anyway** on macOS.
 
-Join the Wi-Fi, then open `fireknock` in `target/release`. It finds the portal,
-tests your login and keeps you logged in, even after you close the window.
+Join the Wi-Fi, then open FireKnock. It finds the portal, tests your login and keeps
+you logged in, even after you close the window.
 
 While it's logging you in, the app has an icon in the system tray, or the menu bar
 on macOS. The icon shows the status when you point at it, and its menu can log in
@@ -61,48 +68,11 @@ now, pause or quit. Windows may put it behind the **^** arrow; drag it out to ke
 it in sight. Some Linux desktops, such as GNOME, show tray icons only with an
 extension. Without one, open the app again to get the window back.
 
-The app is two programs, which must stay in the same folder:
-
-- `fireknock` is the window and the tray icon. Open it to change settings or see
-  what happened.
-- `fireknock-watcher` runs in the background and does the logging in.
-
-To make an installer for the system you're on:
-
-```
-cargo install cargo-packager --version 0.11.8 --locked
-cargo packager --release -p fireknock
-```
-
-It's saved in `target/packages`:
-
-| System | File | To install |
-|---|---|---|
-| Windows | `.exe` | Open it. It installs for your account only and needs no administrator |
-| macOS | `.dmg` | Open it and drag FireKnock to Applications |
-| Debian, Ubuntu | `.deb` | `sudo apt install ./<file>` |
-| Other Linux | `.AppImage` | Allow it to run as a program, then open it |
+On Android, a notification shows while automatic login is on. If your phone stops the
+app in the background, turn off battery optimisation for it in Android's settings.
 
 To update, install the new version over the old one. Your networks and passwords
 stay.
-
-### Android
-
-You need Android 9 or later. To build, you need a Java development kit (17 or
-later) and the Android SDK with `platforms;android-36` and `ndk;30.0.16248370`.
-Set `ANDROID_HOME` to the SDK's folder, then:
-
-```
-rustup target add aarch64-linux-android x86_64-linux-android
-cd android
-./gradlew assembleDebug
-```
-
-Install `android/app/build/outputs/apk/debug/app-debug.apk` on your phone. This is a
-test build: Android won't update it to a signed version, so uninstall it first. While
-automatic login is on, Android shows a notification for it. If your phone stops
-the app in the background, turn off battery optimisation for it in Android's
-settings.
 
 ### Uninstall
 
@@ -119,8 +89,7 @@ app again later.
 
 ### Signatures
 
-This is how downloads will be signed. An app you build yourself has none of these,
-except the macOS seal.
+An app you build yourself has none of these, except the macOS seal.
 
 | File | Signed with |
 |---|---|
@@ -142,8 +111,9 @@ setup, where the portal address goes. It has no username or password.
 
 ## Without the window
 
+Use `fireknock-watcher`, in the folder where the app is installed or built:
+
 ```
-cd target/release
 ./fireknock-watcher add bits <username>
 ./fireknock-watcher set-password "BITS Pilani"
 ./fireknock-watcher run
@@ -205,6 +175,41 @@ names of your network adapters.
 - Logs, crash reports and settings stay on your device, in your account's
   own app folder.
 - Every build checks the app's libraries for known weaknesses.
+
+## Build it yourself
+
+You need [Rust](https://rustup.rs). On Windows, you also need the Visual Studio C++
+build tools.
+
+```
+cargo build --release
+```
+
+This makes two programs in `target/release`, which must stay in the same folder:
+
+- `fireknock` is the window and the tray icon. Open it to change settings or see
+  what happened.
+- `fireknock-watcher` runs in the background and does the logging in.
+
+To make an installer for the system you're on, in `target/packages`:
+
+```
+cargo install cargo-packager --version 0.11.8 --locked
+cargo packager --release -p fireknock
+```
+
+For Android, you need a Java development kit (17 or later) and the Android SDK with
+`platforms;android-36` and `ndk;30.0.16248370`. Set `ANDROID_HOME` to the SDK's
+folder, then:
+
+```
+rustup target add aarch64-linux-android x86_64-linux-android
+cd android
+./gradlew assembleDebug
+```
+
+This makes a test build, `android/app/build/outputs/apk/debug/app-debug.apk`. Android
+won't update it to a signed version, so uninstall it first.
 
 ## Contributing
 

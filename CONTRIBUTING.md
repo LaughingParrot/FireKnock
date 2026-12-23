@@ -36,12 +36,15 @@ cargo run -p fireknock --example screens -- <folder>
 
 ## Making a release
 
-1. Change the version in `Cargo.toml`, and "Unreleased" in the changelog.
-2. Push a tag such as `v0.1.0`. GitHub builds, tests and signs the files, and makes a
-   draft release.
-3. Try the files, then publish the draft.
+1. Change the version in `Cargo.toml`, and add a part for it to the changelog, such as
+   `## 0.2.0 (2027-01-31)`.
+2. Push to `main`. GitHub builds, tests and signs the files. If everything passes, it
+   publishes them with a tag such as `v0.2.0`.
 
-The Android app is signed only if the repository has the secrets
+A version is published only once, so later pushes change nothing until the number
+changes. Versions that start with 0 are marked as pre-releases.
+
+The Android app is signed, and a version published, only if the repository has the secrets
 `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. The key's name must be
 `fireknock`. To sign on your own computer, set `ANDROID_KEYSTORE` (the file),
 `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`, then run

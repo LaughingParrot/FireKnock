@@ -340,7 +340,7 @@ versions would run, and explain how to remove it. Don't remove it for them.
   data** both run that command. macOS and Linux run nothing when an app is
   deleted, so there the button comes first.
 - Removing the app without that choice keeps the data, for a later install.
-- GitHub signs every download from the main branch or a version tag, in a separate job
+- GitHub signs every download from the main branch and publishes new versions, in a job
   that runs no library's build code. The Android key is only available there.
 
 ## Android

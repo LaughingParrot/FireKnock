@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased: 0.1.0
+## 0.1.0 (2026-12-24)
 
-A complete rewrite in Rust, now called FireKnock.
+A complete rewrite in Rust, now called FireKnock. This is a test version: it hasn't
+been tried on a real Fortinet portal yet.
 
 - Logs in with plain web requests, without a browser.
 - Runs on Windows, macOS, Linux and Android.
