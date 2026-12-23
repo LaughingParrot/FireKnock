@@ -1,14 +1,42 @@
-# Fortinet Auto Login
+# <img src="crates/ui/icons/icon.png" width="40" align="top" alt=""> FireKnock
 
-Logs you back in to Wi-Fi that uses a FortiGate login page, without a browser.
-Built in Rust, for any standard FortiGate portal. BITS Pilani is a ready-made
-preset.
+**Your Fortinet Wi-Fi login, on autopilot.**
 
-> **Not yet tested on a real FortiGate.** So far, logins have been tested only
+FireKnock logs you in to Fortinet captive portals automatically, with your own
+account and without a browser. It's built in Rust, for Windows, macOS, Linux and
+Android, and works with any standard Fortinet portal. BITS Pilani is a
+ready-made preset.
+
+This is an independent project. It isn't made or endorsed by Fortinet, Inc.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/status-dark.png">
+  <img src="docs/images/status-light.png" alt="The Status page: online, with 2 hours 48 minutes until the next login">
+</picture>
+
+> **Not yet tested on a real Fortinet portal.** So far, logins have been tested only
 > against a simulated portal, on Windows and in an Android emulator. On Ubuntu and
 > macOS, it builds and the background part's tests pass, but nobody has tried the
 > window or the tray icon there. It hasn't run on a real phone either. See the
 > [design](docs/superpowers/specs/2026-12-23-rust-fortinet-login-design.md).
+
+## See it work
+
+Finding the portal, testing the login and staying online:
+
+![Setting up a network: the app finds the portal, shows its certificate, tests the login and then shows the time left](docs/images/demo.gif)
+
+This is the real app on Windows with a simulated portal. Long waits are shortened.
+
+**On a phone**
+
+| First start | Sign in | Status | Activity |
+|---|---|---|---|
+| ![The notice that lists what the app sends](docs/images/phone-welcome.png) | ![The sign-in page, which says the password stays on the device](docs/images/phone-sign-in.png) | ![The Status page on a phone](docs/images/phone-status.png) | ![The Activity page, with the health of each part](docs/images/phone-activity.png) |
+
+**In the system tray**
+
+![The tray icon's menu: status, Open, Log in now, Pause, and Quit](docs/images/tray-menu.png)
 
 ## Install
 
@@ -147,5 +175,5 @@ cargo clippy --all-targets
 [CC BY 4.0](LICENSE). Third-party libraries keep their own licences. The Barlow
 typeface is under the [SIL Open Font License](crates/ui/ui/fonts/OFL.txt).
 
-This project isn't affiliated with or endorsed by Fortinet, Inc. Fortinet and
-FortiGate are trademarks of Fortinet, Inc.
+This project isn't affiliated with or endorsed by Fortinet, Inc. Fortinet is a
+trademark of Fortinet, Inc.

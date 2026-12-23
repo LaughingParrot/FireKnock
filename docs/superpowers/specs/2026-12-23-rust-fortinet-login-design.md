@@ -4,12 +4,12 @@ Date: 2026-12-23. Status: approved 2026-12-23. In development.
 
 ## Intent
 
-FortiGate captive portals log people out every few hours. This app logs them
+Fortinet captive portals log people out every few hours. This app logs them
 back in automatically, without a browser.
 
 The existing Python version drives hidden Edge through Selenium, runs only on
 Windows and is written around BITS Pilani. The new version is small, runs on
-Windows, macOS, Linux and Android, and works with any standard FortiGate portal.
+Windows, macOS, Linux and Android, and works with any standard Fortinet portal.
 
 ## Goals
 
@@ -22,7 +22,7 @@ Windows, macOS, Linux and Android, and works with any standard FortiGate portal.
 
 ## Non-goals
 
-- Portals that aren't FortiGate.
+- Portals that aren't Fortinet's.
 - Fortinet logins that hand over to another system: SAML/SSO, multi-factor
   prompts, social login, or an external portal server. Detect and report these.
 - iPhone and iPad.
@@ -137,7 +137,7 @@ redirect an HTTPS check cleanly.
 
 If step 1 gives no useful answer, open the profile's direct login path and
 continue from step 4. A page without a `magic` field and a password field is
-not treated as a FortiGate login.
+not treated as a Fortinet login.
 
 ### Results
 
@@ -188,7 +188,7 @@ window can be closed at any time without stopping the watcher.
 
 - A password belongs to one portal address. Changing the scheme, host or port
   requires entering it again, so an edited or imported profile can't redirect it.
-- Certificates are verified by default. Many FortiGates use self-signed ones,
+- Certificates are verified by default. Many Fortinet portals use self-signed ones,
   so the user can approve one specific certificate by fingerprint. If it later
   changes, login stops until they approve the new one. There is no "ignore all
   certificate errors" option.
@@ -380,7 +380,7 @@ asked.
 
 ## Testing
 
-- Parser tests with FortiGate pages, including variations in fields and links.
+- Parser tests with Fortinet pages, including variations in fields and links.
 - A fake portal covering redirect and script-based interception, success,
   rejection, already online, timeouts, a changed certificate, an unapproved host
   and a form pointing elsewhere.
@@ -389,13 +389,13 @@ asked.
 - Tests that no password leaves for an unapproved address and none reaches logs.
 - Automated builds and tests on Windows, macOS and Linux.
 - Manual tests: WARP connected, with and without its exceptions, and a real
-  expired session at BITS. Other FortiGate sites need volunteers; until then,
+  expired session at BITS. Other Fortinet sites need volunteers; until then,
   the README must say only BITS has been tested.
 
 ## Risks
 
 - **Old TLS.** The Python `requests` attempt failed for an unknown reason. Some
-  FortiGates may need TLS options that `rustls` doesn't support. Build
+  Fortinet portals may need TLS options that `rustls` doesn't support. Build
   `diagnose` first and run it on campus before settling on the TLS library.
 - **Custom pages.** Administrators can redesign the portal page. Reading the
   form and allowing overrides should cover most of them, but not all.

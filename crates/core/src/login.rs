@@ -11,7 +11,7 @@ pub enum Online {
     Yes,
     /// The firewall answered and pointed at this login page.
     Portal(Url),
-    /// Something answered, but not the check website or a FortiGate.
+    /// Something answered, but not the check website or a Fortinet portal.
     Unclear(String),
     No(NetError),
 }
@@ -24,7 +24,7 @@ pub enum Outcome {
     /// The portal wants something the app must not or can't do.
     Unsupported(String),
     Unexpected(String),
-    /// The page has no FortiGate login form. Holds what was seen.
+    /// The page has no Fortinet login form. Holds what was seen.
     NoForm(String),
     Network(NetError),
 }
@@ -83,7 +83,7 @@ pub fn log_in(client: &Client, check: &Check, profile: &Profile, password: &str,
         return if needs_other_sign_in(&page.body) {
             Outcome::Unsupported("this portal uses another sign-in system".into())
         } else {
-            Outcome::NoForm(format!("no FortiGate login form (status {})", page.status))
+            Outcome::NoForm(format!("no Fortinet login form (status {})", page.status))
         };
     };
     let Ok(target) = at.join(&form.action) else {
@@ -160,7 +160,7 @@ fn open_page(client: &Client, profile: &Profile, mut url: Url, cookies: &mut Coo
     Err(Outcome::Unexpected("the portal keeps redirecting".into()))
 }
 
-/// A FortiGate link in the redirect header or the page.
+/// A Fortinet link in the redirect header or the page.
 fn link(r: &Response, base: &Url, page: &str) -> Option<Url> {
     let found = r.header("location").and_then(|l| find_link(l, page)).or_else(|| find_link(&r.body, page))?;
     base.join(&found).ok()

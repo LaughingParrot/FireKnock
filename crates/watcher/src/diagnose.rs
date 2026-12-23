@@ -9,7 +9,7 @@ use std::time::Instant;
 use url::Url;
 
 pub fn report(config: &Config) -> String {
-    let mut out = format!("Fortinet Auto Login {} diagnose\nSystem: {} {}\n\nAdapters\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    let mut out = format!("FireKnock {} diagnose\nSystem: {} {}\n\nAdapters\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
     for a in net::adapters() {
         let _ = writeln!(out, "  {}: physical {}, gateway {}, IPv4 DNS servers {}", a.label, a.physical, a.gateway, a.dns.iter().filter(|d| d.is_ipv4()).count());
     }
@@ -76,9 +76,9 @@ fn describe(out: &mut String, r: &Response) {
     }
     if let Some(f) = parse_form(&r.body) {
         let hidden: Vec<_> = f.hidden.iter().map(|(k, _)| k.as_str()).collect();
-        let _ = writeln!(out, "    FortiGate login form: sends to \"{}\", hidden fields {hidden:?}, username field \"{}\", password field \"{}\"", f.action, f.user_field, f.password_field);
+        let _ = writeln!(out, "    Fortinet login form: sends to \"{}\", hidden fields {hidden:?}, username field \"{}\", password field \"{}\"", f.action, f.user_field, f.password_field);
     } else if !r.body.is_empty() {
-        *out += if needs_other_sign_in(&r.body) { "    uses another sign-in system\n" } else { "    no FortiGate login form\n" };
+        *out += if needs_other_sign_in(&r.body) { "    uses another sign-in system\n" } else { "    no Fortinet login form\n" };
     }
     for page in ["keepalive", "logout"] {
         if find_link(&r.body, page).is_some() {

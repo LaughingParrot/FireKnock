@@ -12,7 +12,7 @@ use std::time::Duration;
 
 pub const FOLDER: &str = "crashes";
 const MOST: usize = 20;
-const TITLE: &str = "Fortinet Auto Login crash file";
+const TITLE: &str = "FireKnock crash file";
 
 /// What the program was doing, for the crash file.
 static DOING: Mutex<String> = Mutex::new(String::new());

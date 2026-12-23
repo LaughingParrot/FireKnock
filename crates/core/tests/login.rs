@@ -1,4 +1,4 @@
-//! Whole logins against a fake FortiGate over real local connections.
+//! Whole logins against a fake Fortinet portal over real local connections.
 use fortinet_core::config::{Check, Profile};
 use fortinet_core::http::{Client, Cookies, NetError};
 use fortinet_core::login::{Online, Outcome, check_online, log_in};

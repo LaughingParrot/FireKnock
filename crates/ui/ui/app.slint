@@ -185,7 +185,7 @@ export component Tray inherits SystemTrayIcon {
     callback start();
     callback quit();
     icon: running && !paused ? @image-url("icons/tray.svg") : @image-url("icons/tray-off.svg");
-    tooltip: "Fortinet Auto Login\n" + status;
+    tooltip: "FireKnock\n" + status;
     clicked => { open(); }
     Menu {
         MenuItem { title: status; enabled: false; }
@@ -200,7 +200,7 @@ export component Tray inherits SystemTrayIcon {
 }
 
 export component AppWindow inherits Window {
-    title: "Fortinet Auto Login";
+    title: "FireKnock";
     icon: @image-url("icon.svg");
     background: Theme.bg;
     default-font-size: 15px;
@@ -333,7 +333,7 @@ export component AppWindow inherits Window {
                     padding-bottom: 18px;
                     spacing: 10px;
                     VerticalLayout { alignment: center; Logo { width: 20px; } }
-                    Text { horizontal-stretch: 1; text: "Auto Login"; color: Theme.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+                    Text { horizontal-stretch: 1; text: "FireKnock"; color: Theme.text; font-size: 15px; font-weight: 600; vertical-alignment: center; }
                 }
                 for t in tabs: Tab-button { text: t.text; icon: t.icon; active: shows(t.tab); dot: t.tab == Tab.help && reports.length > 0; clicked => { open-tab(t.tab); } }
                 Rectangle { vertical-stretch: 1; }
@@ -587,8 +587,8 @@ export component AppWindow inherits Window {
             Note { font-size: 14px; text: "GitHub opens in your browser with your text filled in. You submit it there with your own account, and anyone can read it. Don't include passwords."; }
             Rectangle { height: 6px; }
             Heading { text: "About"; }
-            Note { text: "Fortinet Auto Login " + version + ". Logs you back in to Wi-Fi that uses a FortiGate login page. Licensed under CC BY 4.0."; }
-            Note { text: "This project isn't affiliated with or endorsed by Fortinet, Inc. Fortinet and FortiGate are trademarks of Fortinet, Inc."; }
+            Note { text: "FireKnock " + version + ". Your Fortinet Wi-Fi login, on autopilot. Licensed under CC BY 4.0."; }
+            Note { text: "This project isn't affiliated with or endorsed by Fortinet, Inc. Fortinet is a trademark of Fortinet, Inc."; }
             HorizontalLayout { alignment: start; AboutSlint { width: 170px; height: 120px; } }
         }
 
@@ -624,7 +624,7 @@ export component AppWindow inherits Window {
                     if step == Step.find: VerticalLayout {
                         spacing: 16px;
                         Title { text: "Connect your network"; }
-                        Note { text: "Join the Wi-Fi first. Works with any standard FortiGate login page."; }
+                        Note { text: "Join the Wi-Fi first. Works with any standard Fortinet login page."; }
                         if error != "": Banner { text: error; }
                         HorizontalLayout { alignment: start; Btn { text: "Detect my portal"; primary: true; clicked => { detect(); } } }
                         List {

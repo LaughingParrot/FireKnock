@@ -70,7 +70,7 @@ pub fn login(name: &str) -> Result<(i32, String), String> {
 fn launcher() -> Result<AutoLaunch, String> {
     let path = std::env::current_exe().map_err(|e| e.to_string())?;
     AutoLaunchBuilder::new()
-        .set_app_name("Fortinet Auto Login")
+        .set_app_name("FireKnock")
         .set_app_path(&path.to_string_lossy())
         .set_args(&["--background"])
         .set_windows_enable_mode(WindowsEnableMode::CurrentUser)

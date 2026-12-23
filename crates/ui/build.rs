@@ -8,7 +8,7 @@ fn main() {
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         let mut r = winresource::WindowsResource::new();
-        r.set_icon("icons/icon.ico").set("ProductName", "Fortinet Auto Login").set("FileDescription", "Fortinet Auto Login");
+        r.set_icon("icons/icon.ico").set("ProductName", "FireKnock").set("FileDescription", "FireKnock");
         r.compile().expect("couldn't add the icon");
     }
 }

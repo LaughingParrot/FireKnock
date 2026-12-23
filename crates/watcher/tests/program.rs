@@ -324,7 +324,7 @@ fn the_report_holds_no_secrets() {
     let app = App::new();
     app.settings(&url, "");
     let (code, text) = app.say(&["diagnose"], "");
-    assert!(code == 0 && text.contains("FortiGate login form"), "{text}");
+    assert!(code == 0 && text.contains("Fortinet login form"), "{text}");
     for secret in ["crash-test-user", "t0ken"] {
         assert!(!text.contains(secret), "{secret} in {text}");
     }

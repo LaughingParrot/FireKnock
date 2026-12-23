@@ -50,7 +50,7 @@ jobs:
         run: cargo packager --release -p fortinet-ui --formats ${{ runner.os == 'Windows' && 'nsis' || runner.os == 'macOS' && 'dmg' || 'deb,appimage' }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: fortinet-auto-login-${{ runner.os }}
+          name: fireknock-${{ runner.os }}
           path: |
             target/packages/*.exe
             target/packages/*.dmg
@@ -73,5 +73,5 @@ jobs:
         working-directory: android
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: fortinet-auto-login-Android
+          name: fireknock-Android
           path: android/app/build/outputs/apk/debug/*.apk

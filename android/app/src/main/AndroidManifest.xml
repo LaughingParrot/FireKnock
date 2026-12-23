@@ -13,7 +13,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
         android:icon="@mipmap/ic_launcher"
-        android:label="Fortinet Auto Login"
+        android:label="FireKnock"
         android:theme="@style/App">
 
         <activity

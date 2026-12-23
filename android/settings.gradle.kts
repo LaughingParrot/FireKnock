@@ -15,5 +15,5 @@ dependencyResolutionManagement {
         }
     }
 }
-rootProject.name = "Fortinet Auto Login"
+rootProject.name = "FireKnock"
 include(":app")

@@ -1,17 +1,17 @@
-//! Reads FortiGate pages. Works on text only and never touches the network.
+//! Reads Fortinet pages. Works on text only and never touches the network.
 
 /// The login form as the portal wrote it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Form {
     /// Where the form is sent. May be relative, or empty for the same page.
     pub action: String,
-    /// Hidden fields, including FortiGate's `magic` and `4Tredir`.
+    /// Hidden fields, including Fortinet's `magic` and `4Tredir`.
     pub hidden: Vec<(String, String)>,
     pub user_field: String,
     pub password_field: String,
 }
 
-/// Undoes HTML entities and script escapes that appear in FortiGate links.
+/// Undoes HTML entities and script escapes that appear in Fortinet links.
 fn decode(text: &str) -> String {
     text.replace("\\/", "/")
         .replace("&quot;", "\"")
@@ -51,7 +51,7 @@ pub fn find_link(text: &str, page: &str) -> Option<String> {
     None
 }
 
-/// Returns the FortiGate login form, or `None` if the page has no `magic` field
+/// Returns the Fortinet login form, or `None` if the page has no `magic` field
 /// and password field.
 pub fn parse_form(html: &str) -> Option<Form> {
     let mut action = String::new();
@@ -188,7 +188,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_links_in_every_place_fortigate_puts_them() {
+    fn finds_links_in_every_place_fortinet_puts_them() {
         for (text, want) in [
             (r#"<script>window.location="https://fw.example:8090/fgtauth?034ea021";</script>"#, "https://fw.example:8090/fgtauth?034ea021"),
             (r#"<meta http-equiv="refresh" content="0;url=https://fw.example:1003/fgtauth?ab12">"#, "https://fw.example:1003/fgtauth?ab12"),
@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn other_login_pages_are_not_fortigate() {
+    fn other_login_pages_are_not_fortinet() {
         assert_eq!(parse_form("<form><input name=u><input type=password name=p></form>"), None);
         assert_eq!(parse_form("<form><input type=hidden name=magic value=1></form>"), None);
     }

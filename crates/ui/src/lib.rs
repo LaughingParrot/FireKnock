@@ -296,12 +296,12 @@ fn inspect(config: &Config, portal: &Url, adapter_client: Client) -> Found {
     let page = portal.join(&path).map_err(|e| NetError::Protocol(e.to_string())).and_then(|u| adapter_client.get(&u, &mut Cookies::default()));
     let mut warning = String::new();
     match page {
-        Ok(p) if parse_form(&p.body).is_none() => warning = "This address answered, but not with a FortiGate login page. That can be normal while you're logged in.".into(),
+        Ok(p) if parse_form(&p.body).is_none() => warning = "This address answered, but not with a Fortinet login page. That can be normal while you're logged in.".into(),
         Ok(_) => {}
         Err(NetError::Certificate { fingerprint, .. }) => {
             found.certificate = "Not trusted by your system".into();
             found.fingerprint = fingerprint.into();
-            warning = "Many FortiGates use their own certificate. Approve it only on the real network: if someone is imitating the portal, they could read your password.".into();
+            warning = "Many Fortinet portals use their own certificate. Approve it only on the real network: if someone is imitating the portal, they could read your password.".into();
         }
         Err(e) => {
             found.certificate = "Not checked".into();
@@ -522,7 +522,7 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
     on!(on_copy_log, |ui, store| {
         let lines: Vec<_> = log::recent(&store.dir, 1000).iter().rev().map(|e| format!("{} {} {}/{} {}", log::stamp(e.time), e.level.name(), e.program, e.part.name(), e.text)).collect();
         // The log is copied to give it to someone else.
-        let text = format!("Fortinet Auto Login {} on {}\n{}", env!("CARGO_PKG_VERSION"), crash::system(), lines.join("\n"));
+        let text = format!("FireKnock {} on {}\n{}", env!("CARGO_PKG_VERSION"), crash::system(), lines.join("\n"));
         ui.invoke_copy_text(report::clean(&text, &store.config().unwrap_or_default()).into());
         ui.set_saved("Copied, without names and addresses".into());
     });
@@ -587,7 +587,7 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
                     Err(e) => back_to(&ui, Step::Find, &e),
                 },
                 Online::Yes => back_to(&ui, Step::Find, "You're already online, so there's no login page to find. Use the preset or type the address."),
-                Online::Unclear(_) => back_to(&ui, Step::Find, "This network answered, but not with a FortiGate login page."),
+                Online::Unclear(_) => back_to(&ui, Step::Find, "This network answered, but not with a Fortinet login page."),
                 Online::No(e) => back_to(&ui, Step::Find, &format!("Couldn't check this network: {e}.")),
             },
         );

@@ -125,7 +125,7 @@ impl Client {
         let mut stream = Timed { tcp, until };
 
         let mut head = format!("{method} {}", url.path());
-        // Keep a bare `?`: FortiGate's own login path is `/login?`.
+        // Keep a bare `?`: Fortinet's own login path is `/login?`.
         if let Some(q) = url.query() {
             head += &format!("?{q}");
         }
@@ -349,7 +349,7 @@ fn tls_connection(host: &str, verifier: Arc<Verifier>) -> Result<ClientConnectio
 }
 
 // `ring` is marked deprecated only for lacking post-quantum key exchange, which
-// FortiGate portals don't offer. It keeps the program small and easy to build.
+// Fortinet portals don't offer. It keeps the program small and easy to build.
 #[allow(deprecated)]
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())

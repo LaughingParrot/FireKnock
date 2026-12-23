@@ -222,7 +222,7 @@ fn ask(v: &mut StatusView, c: &Config, vpn: &str, advice: Option<&str>, memory: 
     if cfg!(target_os = "android") {
         // Phones make exceptions for apps, not for addresses.
         v.problem = "Your VPN blocks automatic login".into();
-        v.problem_text = "In your VPN's settings, leave Fortinet Auto Login out of the VPN. This is often called split tunnelling or excluded apps. If \"Block connections without VPN\" is on in Android's settings, login can't work while the VPN is connected.".into();
+        v.problem_text = "In your VPN's settings, leave FireKnock out of the VPN. This is often called split tunnelling or excluded apps. If \"Block connections without VPN\" is on in Android's settings, login can't work while the VPN is connected.".into();
         return;
     }
     v.vpn_host = url.host_str().unwrap_or_default().into();

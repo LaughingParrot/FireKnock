@@ -58,7 +58,7 @@ fn main() {
     p.session_minutes = 240;
     let config = Config { profiles: vec![p, Profile::new("Hostel gateway", "https://192.168.1.1:1003", "student01")], ..Config::default() };
     let view = |status: &str, running, paused| {
-        let s = State { status: status.into(), profile: Some("BITS Pilani".into()), logged_in_at: Some(0), expires_at: Some(14_400), detail: "no FortiGate login form (status 200)".into(), ..State::default() };
+        let s = State { status: status.into(), profile: Some("BITS Pilani".into()), logged_in_at: Some(0), expires_at: Some(14_400), detail: "no Fortinet login form (status 200)".into(), ..State::default() };
         forms::status(&config, Some(&s), &Memory::default(), running, paused, 4_320)
     };
     let list: Vec<_> = config.profiles.iter().enumerate().map(|(i, p)| Network { name: p.name.as_str().into(), portal: p.portal.as_str().into(), enabled: i == 0 }).collect();
@@ -129,7 +129,7 @@ fn main() {
     ui.set_step(Step::Confirm);
     ui.set_found(Found { address: "fw.bits-pilani.ac.in:8090".into(), name: "BITS Pilani".into(), certificate: "Trusted by your system".into(), ..Default::default() });
     save("setup-confirm", 940, 640, 1.0);
-    ui.set_found(Found { address: "192.168.1.1:1003".into(), name: "192.168.1.1".into(), certificate: "Not trusted by your system".into(), fingerprint: "ab12".repeat(16).into(), warning: "Many FortiGates use their own certificate. Approve it only on the real network: if someone is imitating the portal, they could read your password.".into(), ..Default::default() });
+    ui.set_found(Found { address: "192.168.1.1:1003".into(), name: "192.168.1.1".into(), certificate: "Not trusted by your system".into(), fingerprint: "ab12".repeat(16).into(), warning: "Many Fortinet portals use their own certificate. Approve it only on the real network: if someone is imitating the portal, they could read your password.".into(), ..Default::default() });
     save("setup-certificate", 940, 640, 1.0);
     ui.set_step(Step::SignIn);
     ui.set_username("student01".into());
@@ -156,7 +156,7 @@ fn main() {
     phone("phone-rejected");
     let mut v = forms::status(&config, Some(&State { status: "online".into(), vpn: Some("Unknown VPN".into()), direct: Some(false), ..State::default() }), &Memory::default(), true, false, 0);
     (v.vpn_portal, v.vpn_waiting, v.tone) = ("x".into(), true, Tone::Clay);
-    (v.problem, v.problem_text) = ("Your VPN blocks automatic login".into(), "In your VPN's settings, leave Fortinet Auto Login out of the VPN. This is often called split tunnelling or excluded apps.".into());
+    (v.problem, v.problem_text) = ("Your VPN blocks automatic login".into(), "In your VPN's settings, leave FireKnock out of the VPN. This is often called split tunnelling or excluded apps.".into());
     ui.set_status(v);
     phone("phone-vpn");
     ui.set_tab(Tab::Networks);

@@ -1,6 +1,6 @@
 # Login core and watcher: implementation plan
 
-**Goal:** A tested command-line watcher that logs in to a FortiGate portal, plus
+**Goal:** A tested command-line watcher that logs in to a Fortinet portal, plus
 the `diagnose` tool to run on campus.
 
 **Spec:** [design](../specs/2026-12-23-rust-fortinet-login-design.md), build

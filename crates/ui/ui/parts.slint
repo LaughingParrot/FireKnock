@@ -368,7 +368,7 @@ export component Banner inherits HorizontalLayout {
     in property <string> text;
     spacing: 12px;
     accessible-role: AccessibleRole.text;
-    accessible-label: title + ". " + text;
+    accessible-label: title == "" ? text : title + ". " + text;
     Rectangle { width: 8px; Dot { y: 6px; mark: Theme.warn; } }
     VerticalLayout {
         horizontal-stretch: 1;

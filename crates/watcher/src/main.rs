@@ -1,4 +1,4 @@
-//! Background program and commands for Fortinet Auto Login.
+//! Background program and commands for FireKnock.
 
 use fortinet_core::config::Profile;
 use fortinet_core::http::{Cookies, NetError};
@@ -9,7 +9,7 @@ use fortinet_core::store::{Store, duration, now};
 use fortinet_core::{crash, health, log, report};
 
 const HELP: &str = "\
-Fortinet Auto Login
+FireKnock
 
   add <name> <portal> <username>  Add a network, such as https://fw.example.edu:1003
   add bits <username>             Add BITS Pilani
@@ -29,7 +29,7 @@ struct Desktop;
 
 impl watch::Host for Desktop {
     fn notify(&self, title: &str, text: &str) -> Result<(), String> {
-        notify_rust::Notification::new().appname("Fortinet Auto Login").summary(title).body(text).show().map(|_| ()).map_err(|e| e.to_string())
+        notify_rust::Notification::new().appname("FireKnock").summary(title).body(text).show().map(|_| ()).map_err(|e| e.to_string())
     }
     fn open_window(&self) {
         open_window();

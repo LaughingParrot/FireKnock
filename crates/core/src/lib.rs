@@ -1,4 +1,4 @@
-//! FortiGate captive portal login, shared by every platform. No window code here.
+//! Fortinet captive portal login, shared by every platform. No window code here.
 pub mod config;
 pub mod crash;
 pub mod credentials;
