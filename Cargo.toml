@@ -6,14 +6,14 @@ members = ["crates/core", "crates/watcher", "crates/ui", "crates/android"]
 version = "0.1.0"
 edition = "2024"
 license = "CC-BY-4.0"
-repository = "https://github.com/LaughingParrot/fortinet-auto-wifi-login"
+repository = "https://github.com/LaughingParrot/fireknock"
 publish = false
 
 # Versions that more than one crate uses.
 [workspace.dependencies]
-fortinet-core = { version = "0.1.0", path = "crates/core" }
-fortinet-ui = { version = "0.1.0", path = "crates/ui" }
-fortinet-watcher = { version = "0.1.0", path = "crates/watcher" }
+fireknock-core = { version = "0.1.0", path = "crates/core" }
+fireknock = { version = "0.1.0", path = "crates/ui" }
+fireknock-watcher = { version = "0.1.0", path = "crates/watcher" }
 libc = "0.2"
 rustls-platform-verifier = "0.7.1"
 slint = { version = "1.19.1", default-features = false }

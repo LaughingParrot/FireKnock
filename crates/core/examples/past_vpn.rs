@@ -1,15 +1,15 @@
 //! Checks whether the connected VPN lets this app talk straight to your Wi-Fi:
-//! `cargo run -p fortinet-core --example past_vpn`
+//! `cargo run -p fireknock-core --example past_vpn`
 //!
 //! After `--`, add `router:port` to try your router too, and an adapter's name if
 //! it isn't found by itself.
 //!
 //! Sends a few small requests to public test pages and one connection to your
 //! router. They hold nothing about you, and your IP address isn't shown.
-use fortinet_core::config::Check;
-use fortinet_core::http::{Client, Cookies};
-use fortinet_core::login::check_online;
-use fortinet_core::{net, vpn};
+use fireknock_core::config::Check;
+use fireknock_core::http::{Client, Cookies};
+use fireknock_core::login::check_online;
+use fireknock_core::{net, vpn};
 use std::time::{Duration, Instant};
 use url::Url;
 

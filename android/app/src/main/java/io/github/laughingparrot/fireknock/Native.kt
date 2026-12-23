@@ -1,4 +1,4 @@
-package io.github.laughingparrot.fortinetautologin
+package io.github.laughingparrot.fireknock
 
 import android.app.Notification
 import android.app.NotificationManager
@@ -20,7 +20,7 @@ object Native {
     var onStatus: (String) -> Unit = {}
 
     init {
-        System.loadLibrary("fortinet_android")
+        System.loadLibrary("fireknock_android")
     }
 
     @JvmStatic external fun start(context: Context, dir: String, screens: Boolean)

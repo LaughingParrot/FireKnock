@@ -1,10 +1,10 @@
 //! Background program and commands for FireKnock.
 
-use fortinet_core::config::Profile;
-use fortinet_core::http::{Cookies, NetError};
-use fortinet_core::store::{Store, duration, now};
-use fortinet_core::{crash, health, log, report};
-use fortinet_watcher::{commands, diagnose, watch};
+use fireknock_core::config::Profile;
+use fireknock_core::http::{Cookies, NetError};
+use fireknock_core::store::{Store, duration, now};
+use fireknock_core::{crash, health, log, report};
+use fireknock_watcher::{commands, diagnose, watch};
 use std::io::{IsTerminal, Write};
 use std::process::{Command, ExitCode, Stdio};
 
@@ -23,6 +23,7 @@ FireKnock
   log                             Show the last 50 lines of the log
   diagnose                        Save a report about the portal, without logging in
   remove <name>                   Remove a network and its password
+  erase                           Delete every password, network, setting and log
 ";
 
 struct Desktop;
@@ -145,6 +146,18 @@ fn command(args: &[&str]) -> Result<(), String> {
             println!("Removed {name}.");
             Ok(())
         }
+        ["erase"] => {
+            if !confirmed(
+                "This deletes every password, network, setting and log of FireKnock.\nType yes to delete them: ",
+            )? {
+                return Err("nothing was deleted".into());
+            }
+            commands::erase(&store)?;
+            println!("Everything was deleted.");
+            Ok(())
+        }
+        // For the window and the uninstaller, which have asked already.
+        ["erase", "--yes"] => commands::erase(&store),
         [] | ["help" | "--help" | "-h"] => {
             print!("{HELP}");
             Ok(())
@@ -173,6 +186,14 @@ fn read_password(name: &str) -> Result<String, String> {
     Ok(line.trim_end_matches(['\r', '\n']).to_string())
 }
 
+fn confirmed(question: &str) -> Result<bool, String> {
+    print!("{question}");
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
+    Ok(answer.trim() == "yes")
+}
+
 fn trust(store: &Store, name: &str) -> Result<(), String> {
     let (mut config, p) = commands::find(store, name)?;
     let url = p.portal_url()?.join(&p.login_path).map_err(|e| e.to_string())?;
@@ -191,11 +212,7 @@ fn trust(store: &Store, name: &str) -> Result<(), String> {
         "Portal:      {}\nFingerprint: {fingerprint}\n\nApprove it only on the real network. If someone is imitating the portal,\nthey could read your password.",
         p.portal
     );
-    print!("Type yes to approve: ");
-    let _ = std::io::stdout().flush();
-    let mut answer = String::new();
-    std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
-    if answer.trim() != "yes" {
+    if !confirmed("Type yes to approve: ")? {
         return Err("not approved".into());
     }
     if let Some(saved) = config.profiles.iter_mut().find(|o| o.name == p.name) {
@@ -236,7 +253,7 @@ fn status(store: &Store) {
 /// Opens the window next to this program, for problems only the user can fix.
 fn open_window() {
     let Ok(here) = std::env::current_exe() else { return };
-    let window = here.with_file_name(format!("fortinet-ui{}", std::env::consts::EXE_SUFFIX));
+    let window = here.with_file_name(format!("fireknock{}", std::env::consts::EXE_SUFFIX));
     if window.exists() {
         // It outlives this program, so it must not hold on to its output.
         let _ = Command::new(window).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();

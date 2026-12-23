@@ -53,7 +53,22 @@ jobs:
           chmod 755 "$tools/AppRun-x86_64"
       - name: Make the installer
         # The files land in target/packages, in each system's own format.
-        run: cargo packager --release -p fortinet-ui --formats ${{ runner.os == 'Windows' && 'nsis' || runner.os == 'macOS' && 'dmg' || 'deb,appimage' }}
+        run: cargo packager --release -p fireknock --formats ${{ runner.os == 'Windows' && 'nsis' || runner.os == 'macOS' && 'dmg' || 'deb,appimage' }}
+      - name: Check the seal on the macOS app
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -quiet -mountpoint /tmp/dmg target/packages/*.dmg
+          codesign --verify --deep --strict --verbose=2 /tmp/dmg/FireKnock.app
+          hdiutil detach -quiet /tmp/dmg
+      # Installs, starts and removes the package, as a person would.
+      - name: Check the deb package
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./target/packages/*.deb
+          name=$(dpkg-deb -f target/packages/*.deb Package)
+          fireknock-watcher status
+          sudo apt-get remove -y "$name"
+          ! command -v fireknock fireknock-watcher
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fireknock-${{ runner.os }}
@@ -75,9 +90,66 @@ jobs:
           java-version: 21
       - run: rustup update stable && rustup target add aarch64-linux-android x86_64-linux-android
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" "platforms;android-36" > /dev/null
-      - run: ./gradlew assembleDebug
+      - run: ./gradlew assembleDebug assembleRelease
         working-directory: android
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: fireknock-Android
+          name: test-build-Android
           path: android/app/build/outputs/apk/debug/*.apk
+      # The next job signs this one.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fireknock-Android
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+  # Signs the files of the main branch and of version tags. A tag such as v0.1.0 also
+  # makes a draft release, which a person checks and publishes. No other job can use
+  # the keys, because those run the build code of every library.
+  sign:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [checks, desktop, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the draft release
+      id-token: write # GitHub's signature
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: fireknock-*
+          path: files
+          merge-multiple: true
+      - name: Sign the Android app
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::No Android key is set, so the Android app is left out."
+            rm files/app-release-unsigned.apk
+            exit
+          fi
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          version=$("$tools/aapt2" dump badging files/app-release-unsigned.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/key"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/key" --ks-key-alias fireknock --ks-pass env:PASSWORD \
+            --out "files/fireknock_${version}_android.apk" files/app-release-unsigned.apk
+          rm -f "$RUNNER_TEMP/key" files/*.idsig files/app-release-unsigned.apk
+          "$tools/apksigner" verify --print-certs files/*.apk
+      - name: List checksums
+        working-directory: files
+        run: sha256sum * | tee ../SHA256SUMS.txt && mv ../SHA256SUMS.txt .
+      # Proves that GitHub built these files from this repository.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: files/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed
+          path: files
+      - name: Draft a release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" files/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "FireKnock ${TAG#v}" --notes "See CHANGELOG.md for what's new."

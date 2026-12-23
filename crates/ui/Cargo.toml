@@ -1,5 +1,5 @@
 [package]
-name = "fortinet-ui"
+name = "fireknock"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ description = "A Fortinet captive portal auto login service"
 authors = ["Rushil Dharwal"]
 
 [dependencies]
-fortinet-core.workspace = true
+fireknock-core.workspace = true
 slint = { workspace = true, features = ["std", "compat-1-2"] }
 toml.workspace = true
 url.workspace = true
@@ -24,7 +24,7 @@ webbrowser = "1.2.8"
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
 
 [target."cfg(target_os = \"android\")".dependencies]
-fortinet-watcher.workspace = true
+fireknock-watcher.workspace = true
 
 [build-dependencies]
 slint-build = "1.19.1"
@@ -37,45 +37,70 @@ i-slint-backend-testing = "=1.19.1"
 png = "0.18.1"
 tempfile.workspace = true
 
-# Installers: `cargo packager --release -p fortinet-ui`
+# Installers: `cargo packager --release -p fireknock`
 [package.metadata.packager]
 product-name = "FireKnock"
-identifier = "io.github.laughingparrot.fortinetautologin"
+identifier = "io.github.laughingparrot.fireknock"
+publisher = "LaughingParrot"
+copyright = "2026 LaughingParrot, CC BY 4.0"
 category = "Utility"
-before-packaging-command = "cargo build --release -p fortinet-ui -p fortinet-watcher"
+before-packaging-command = "cargo build --release -p fireknock -p fireknock-watcher"
 binaries-dir = "../../target/release"
 out-dir = "../../target/packages"
-binaries = [{ path = "fortinet-ui", main = true }, { path = "fortinet-watcher" }]
+binaries = [{ path = "fireknock", main = true }, { path = "fireknock-watcher" }]
 icons = ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"]
 license-file = "../../LICENSE"
 
+# "-" seals the app without an Apple account. macOS then says that it doesn't know
+# the developer, instead of calling the app damaged.
+[package.metadata.packager.macos]
+signing-identity = "-"
+
 [package.metadata.packager.deb]
+package-name = "fireknock"
 depends = ["libfontconfig1", "libxkbcommon0"]
 
 [package.metadata.packager.nsis]
-appdata-paths = ["$LOCALAPPDATA/fortinet-auto-login"]
-# The background program must end before its file can be replaced or removed.
+appdata-paths = ["$LOCALAPPDATA\\fireknock-data"]
+# Both programs must end before their files can be replaced or removed. The window
+# goes first, so it can't start the watcher again.
 preinstall-section = """
-!macro StopWatcher
-  ${If} ${FileExists} "$INSTDIR\\fortinet-watcher.exe"
-    nsExec::Exec '"$INSTDIR\\fortinet-watcher.exe" stop'
+!macro StopApp
+  nsis_tauri_utils::KillProcess "fireknock.exe"
+  Pop $0
+  ${If} ${FileExists} "$INSTDIR\\fireknock-watcher.exe"
+    nsExec::Exec '"$INSTDIR\\fireknock-watcher.exe" stop'
     Pop $0
     ${If} $0 == 0
       Sleep 3000
     ${EndIf}
-    nsis_tauri_utils::KillProcess "fortinet-watcher.exe"
+    nsis_tauri_utils::KillProcess "fireknock-watcher.exe"
     Pop $0
     Sleep 300
   ${EndIf}
 !macroend
 
-Section StopWatcher
-  !insertmacro StopWatcher
+Section StopApp
+  !insertmacro StopApp
 SectionEnd
 
-Section un.StopWatcher
-  !insertmacro StopWatcher
+Section un.StopApp
+  !insertmacro StopApp
+  ; "Delete the application data" also means the saved passwords, which only the app can find.
+  ${If} $DeleteAppDataCheckboxState == 1
+    nsExec::Exec '"$INSTDIR\\fireknock-watcher.exe" erase --yes'
+    Pop $0
+    ${If} $0 != 0
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Some saved passwords may be left. To check, open Credential Manager in Windows, choose Windows Credentials, and look for names that end in fireknock." /SD IDOK
+    ${EndIf}
+  ${EndIf}
   DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "FireKnock"
   DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run" "FireKnock"
 SectionEnd
+
+; Runs after the rest of the uninstaller has read its settings from here.
+Function un.onUninstSuccess
+  DeleteRegKey HKCU "${MANUPRODUCTKEY}"
+  DeleteRegKey /ifempty HKCU "Software\\${MANUFACTURER}"
+FunctionEnd
 """

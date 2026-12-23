@@ -56,7 +56,7 @@ tools.
 cargo build --release
 ```
 
-Join the Wi-Fi, then open `fortinet-ui` in `target/release`. It finds the portal,
+Join the Wi-Fi, then open `fireknock` in `target/release`. It finds the portal,
 tests your login and keeps you logged in, even after you close the window.
 
 While it's logging you in, the app has an icon in the system tray, or the menu bar
@@ -67,19 +67,28 @@ extension. Without one, open the app again to get the window back.
 
 The app is two programs, which must stay in the same folder:
 
-- `fortinet-ui` is the window and the tray icon. Open it to change settings or see
+- `fireknock` is the window and the tray icon. Open it to change settings or see
   what happened.
-- `fortinet-watcher` runs in the background and does the logging in.
+- `fireknock-watcher` runs in the background and does the logging in.
 
 To make an installer for the system you're on:
 
 ```
 cargo install cargo-packager --version 0.11.8 --locked
-cargo packager --release -p fortinet-ui
+cargo packager --release -p fireknock
 ```
 
-It's saved in `target/packages`. Before you uninstall, remove your networks in the
-app. Otherwise their passwords stay in your system's password store.
+It's saved in `target/packages`:
+
+| System | File | To install |
+|---|---|---|
+| Windows | `.exe` | Open it. It installs for your account only and needs no administrator |
+| macOS | `.dmg` | Open it and drag FireKnock to Applications |
+| Debian, Ubuntu | `.deb` | `sudo apt install ./<file>` |
+| Other Linux | `.AppImage` | Allow it to run as a program, then open it |
+
+To update, install the new version over the old one. Your networks and passwords
+stay.
 
 ### Android
 
@@ -93,10 +102,42 @@ cd android
 ./gradlew assembleDebug
 ```
 
-Install `android/app/build/outputs/apk/debug/app-debug.apk` on your phone. While
+Install `android/app/build/outputs/apk/debug/app-debug.apk` on your phone. This is a
+test build: Android won't update it to a signed version, so uninstall it first. While
 automatic login is on, Android shows a notification for it. If your phone stops
 the app in the background, turn off battery optimisation for it in Android's
 settings.
+
+### Uninstall
+
+Your networks and passwords are kept unless you delete them, so you can install the
+app again later.
+
+- **Windows:** open **Settings > Apps > Installed apps** and uninstall FireKnock. To
+  delete your passwords, networks and logs too, tick **Delete the application data**.
+- **macOS and Linux:** open **Settings > Delete everything** in the app first. It
+  deletes your passwords, networks and logs, and stops the app from starting at
+  sign-in. Then move the app to the Bin, delete the AppImage, or run
+  `sudo apt remove fireknock`.
+- **Android:** uninstall it like any app. Android deletes everything with it.
+
+### Signatures
+
+This is how downloads will be signed. An app you build yourself has none of these,
+except the macOS seal.
+
+| File | Signed with |
+|---|---|
+| Every download | GitHub's signature, which proves it was built from this repository |
+| Android app | FireKnock's own key, so only its real updates install over it |
+| macOS app | A seal without an Apple account. macOS can tell if it was changed, but not who made it |
+| Windows installer | No certificate yet. Windows can warn about an unknown publisher |
+
+To check a download, use the [GitHub CLI](https://cli.github.com):
+
+```
+gh attestation verify <file> --repo LaughingParrot/fireknock
+```
 
 ## Share a network
 
@@ -107,19 +148,19 @@ setup, where the portal address goes. It has no username or password.
 
 ```
 cd target/release
-./fortinet-watcher add bits <username>
-./fortinet-watcher set-password "BITS Pilani"
-./fortinet-watcher run
+./fireknock-watcher add bits <username>
+./fireknock-watcher set-password "BITS Pilani"
+./fireknock-watcher run
 ```
 
 For another network:
 
 ```
-./fortinet-watcher add "My college" https://fw.example.edu:1003 <username>
+./fireknock-watcher add "My college" https://fw.example.edu:1003 <username>
 ```
 
 If the portal uses its own certificate, run `trust "My college"` to look at it
-and approve it. Run `fortinet-watcher help` for every command.
+and approve it. Run `fireknock-watcher help` for every command.
 
 ## Using a VPN
 
@@ -140,7 +181,7 @@ reached while it's connected, and public ones need an exclusion.
 
 **Help** in the app shows how each part is doing, such as the internet, portal,
 passwords and notifications, with the recent log. Without the window, use
-`fortinet-watcher health` and `fortinet-watcher log`.
+`fireknock-watcher health` and `fireknock-watcher log`.
 
 If the app crashed or a login keeps failing, it offers a report the next time you
 open it. You can edit the report, send it or dismiss it. Sending opens a filled-in
@@ -150,7 +191,7 @@ You can also suggest an idea, report a problem or offer to help from **Help**.
 
 ## Report a portal that doesn't work
 
-While connected to the Wi-Fi and logged out, run `fortinet-watcher diagnose`. It
+While connected to the Wi-Fi and logged out, run `fireknock-watcher diagnose`. It
 saves a report on the login page without logging in. Usernames and login tokens
 are removed, but read it before sharing: it includes portal addresses and the
 names of your network adapters.

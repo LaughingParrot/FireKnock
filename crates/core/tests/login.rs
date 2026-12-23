@@ -1,7 +1,7 @@
 //! Whole logins against a fake Fortinet portal over real local connections.
-use fortinet_core::config::{Check, Profile};
-use fortinet_core::http::{Client, Cookies, NetError};
-use fortinet_core::login::{Online, Outcome, check_online, log_in};
+use fireknock_core::config::{Check, Profile};
+use fireknock_core::http::{Client, Cookies, NetError};
+use fireknock_core::login::{Online, Outcome, check_online, log_in};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};

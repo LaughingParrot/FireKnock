@@ -4,10 +4,10 @@
 mod common;
 
 use common::*;
-use fortinet_core::config::{Config, Profile};
-use fortinet_core::credentials;
-use fortinet_core::store::Store;
-use fortinet_ui::{AppWindow, connect};
+use fireknock::{AppWindow, connect};
+use fireknock_core::config::{Config, Profile};
+use fireknock_core::credentials;
+use fireknock_core::store::Store;
 use slint::{ComponentHandle, Model};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,7 +18,7 @@ fn a_blocking_vpn_until_the_exception_works() {
     let watcher = prepare(folder.path());
     let vpn = folder.path().join("pretend-vpn");
     // SAFETY: this is the only test in this program, and no other thread runs yet.
-    unsafe { std::env::set_var("FORTINET_TEST_VPN", &vpn) };
+    unsafe { std::env::set_var("FIREKNOCK_TEST_VPN", &vpn) };
     let _cleanup = Cleanup(watcher);
     let _window_lock = hold_window_lock(folder.path());
     let (online, hidden) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));

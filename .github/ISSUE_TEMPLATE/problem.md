@@ -14,5 +14,5 @@ about: Something doesn't work, or a portal isn't recognised
 **Your system and app version** (in the app: Help)
 
 
-**Report** (optional: the app's own report from Help, or the output of `fortinet-watcher diagnose`)
+**Report** (optional: the app's own report from Help, or the output of `fireknock-watcher diagnose`)
 

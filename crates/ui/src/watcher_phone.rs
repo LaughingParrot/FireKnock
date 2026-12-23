@@ -1,7 +1,7 @@
 //! On Android the watcher is a service of the same app, so there is no other
 //! program to run.
-use fortinet_core::store::Store;
-use fortinet_watcher::commands;
+use fireknock_core::store::Store;
+use fireknock_watcher::commands;
 use std::sync::OnceLock;
 
 /// Starts the service. Set by the app.

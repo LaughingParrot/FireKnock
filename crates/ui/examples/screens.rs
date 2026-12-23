@@ -1,9 +1,9 @@
 //! Draws every screen to PNG files without opening a window:
-//! `cargo run -p fortinet-ui --example screens -- <folder>`
-use fortinet_core::config::{Config, Profile};
-use fortinet_core::store::State;
-use fortinet_core::vpn::{Memory, Permission};
-use fortinet_ui::*;
+//! `cargo run -p fireknock --example screens -- <folder>`
+use fireknock::*;
+use fireknock_core::config::{Config, Profile};
+use fireknock_core::store::State;
+use fireknock_core::vpn::{Memory, Permission};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, ModelRc, PhysicalSize, Rgb8Pixel, VecModel};
@@ -83,6 +83,11 @@ fn main() {
     ui.set_networks(ModelRc::new(VecModel::from(list)));
 
     save("welcome", 940, 700, 1.0);
+    ui.set_tab(Tab::Erase);
+    save("erase", 940, 640, 1.0);
+    ui.set_erased(true);
+    save("erased", 940, 640, 1.0);
+    ui.set_erased(false);
     ui.set_tab(Tab::Status);
     ui.set_status(view("online", true, false));
     save("status", 940, 640, 1.25);
@@ -113,7 +118,7 @@ fn main() {
     ui.set_status(forms::status(&config, Some(&State { direct: Some(true), ..s }), &memory, true, false, 4_320));
     save("vpn-works", 940, 640, 1.0);
     ui.set_vpns(ModelRc::new(VecModel::from(forms::vpns(&config, &memory))));
-    let crash = fortinet_core::crash::Crash {
+    let crash = fireknock_core::crash::Crash {
         kind: "panic".into(),
         time: 1_798_023_423,
         version: "0.1.0".into(),
@@ -122,7 +127,7 @@ fn main() {
         thread: "main".into(),
         message: "index out of bounds: the len is 0 but the index is 7".into(),
         place: "crates/core/src/portal.rs:120:14".into(),
-        trace: "   0: fortinet_core::portal::find_link\n   1: fortinet_watcher::watch::run".into(),
+        trace: "   0: fireknock_core::portal::find_link\n   1: fireknock_watcher::watch::run".into(),
         log: "2026-12-23T10:57:03Z INFO watcher/login logged in to BITS Pilani".into(),
         ..Default::default()
     };
@@ -130,8 +135,8 @@ fn main() {
     ui.set_tab(Tab::Help);
     save("help", 940, 1150, 1.0);
     ui.set_tab(Tab::Report);
-    let (title, text) = fortinet_core::report::draft(&crash, &config);
-    ui.set_report_headline(fortinet_core::report::headline(&crash).into());
+    let (title, text) = fireknock_core::report::draft(&crash, &config);
+    ui.set_report_headline(fireknock_core::report::headline(&crash).into());
     ui.set_report_title(title.into());
     ui.set_report_text(text.into());
     save("report", 940, 760, 1.0);
@@ -149,8 +154,8 @@ fn main() {
     save("edit", 940, 1500, 1.0);
     ui.set_tab(Tab::Activity);
     {
-        use fortinet_core::health::{Check, Health};
-        use fortinet_core::log::{Entry, Level, Part};
+        use fireknock_core::health::{Check, Health};
+        use fireknock_core::log::{Entry, Level, Part};
         let check = |health, detail: &str, since| Check { health, detail: detail.into(), since };
         let checks = [
             (Part::App, check(Health::Good, "Running", 0)),
@@ -173,7 +178,7 @@ fn main() {
             false,
             4320,
         ))));
-        ui.set_log_folder("C:\\Users\\you\\AppData\\Local\\fortinet-auto-login".into());
+        ui.set_log_folder("C:\\Users\\you\\AppData\\Local\\fireknock-data".into());
     }
     save("activity", 940, 1150, 1.0);
     ui.set_tab(Tab::Setup);

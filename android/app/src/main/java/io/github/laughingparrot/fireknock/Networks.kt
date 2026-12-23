@@ -1,4 +1,4 @@
-package io.github.laughingparrot.fortinetautologin
+package io.github.laughingparrot.fireknock
 
 import android.content.Context
 import android.net.ConnectivityManager

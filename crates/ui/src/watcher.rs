@@ -6,11 +6,11 @@ use std::process::{Command, Stdio};
 
 fn command() -> Result<Command, String> {
     // Tests point this at the program they built.
-    let path = match std::env::var_os("FORTINET_WATCHER") {
+    let path = match std::env::var_os("FIREKNOCK_WATCHER") {
         Some(p) => PathBuf::from(p),
         None => std::env::current_exe()
             .map_err(|e| e.to_string())?
-            .with_file_name(format!("fortinet-watcher{}", std::env::consts::EXE_SUFFIX)),
+            .with_file_name(format!("fireknock-watcher{}", std::env::consts::EXE_SUFFIX)),
     };
     if !path.exists() {
         return Err(format!("{} is missing. Keep both programs in the same folder.", path.display()));
@@ -72,6 +72,12 @@ pub fn remove(name: &str) -> Result<(), String> {
     expect(ask(&["remove", name], "")?)
 }
 
+/// Turns off starting at sign-in and deletes everything the app has kept.
+pub fn erase() -> Result<(), String> {
+    set_autostart(false)?;
+    expect(ask(&["erase", "--yes"], "")?)
+}
+
 /// Codes are listed at `login` in the watcher program.
 pub fn login(name: &str) -> Result<(i32, String), String> {
     match ask(&["login", name], "")? {
@@ -114,7 +120,7 @@ pub fn open_link(link: &str) -> Result<(), String> {
     }
     // Tests read the link instead.
     #[cfg(debug_assertions)]
-    if let Some(file) = std::env::var_os("FORTINET_TEST_LINK") {
+    if let Some(file) = std::env::var_os("FIREKNOCK_TEST_LINK") {
         return std::fs::write(file, link).map_err(|e| e.to_string());
     }
     webbrowser::open(link).map_err(|e| e.to_string())

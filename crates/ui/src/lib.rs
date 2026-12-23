@@ -12,15 +12,15 @@ pub mod watcher;
 
 slint::include_modules!();
 
-use fortinet_core::config::{Config, Profile, Theme as Choice};
-use fortinet_core::crash::{self, Crash};
-use fortinet_core::http::{Client, Cookies, NetError};
-use fortinet_core::log::{Level, Part};
-use fortinet_core::login::Online;
-use fortinet_core::portal::parse_form;
-use fortinet_core::report::{self, Decision, Feedback};
-use fortinet_core::store::{Store, VpnAction, VpnRequest, now};
-use fortinet_core::{health, log, vpn};
+use fireknock_core::config::{Config, Profile, Theme as Choice};
+use fireknock_core::crash::{self, Crash};
+use fireknock_core::http::{Client, Cookies, NetError};
+use fireknock_core::log::{Level, Part};
+use fireknock_core::login::Online;
+use fireknock_core::portal::parse_form;
+use fireknock_core::report::{self, Decision, Feedback};
+use fireknock_core::store::{Store, VpnAction, VpnRequest, now};
+use fireknock_core::{health, log, vpn};
 use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -195,6 +195,8 @@ fn refresh(ui: &AppWindow, store: &Store) {
     let broken = settings.as_ref().err().cloned();
     put(ui.get_reports(), forms::reports(&waiting(store, &settings), now()), |m| ui.set_reports(m));
     match settings {
+        // This page shows only its own errors.
+        _ if ui.get_tab() == Tab::Erase => {}
         Err(e) if !matches!(ui.get_tab(), Tab::Setup | Tab::Welcome) => ui.set_error(e.into()),
         Ok(_) if ours => ui.set_error("".into()),
         _ => {}
@@ -374,7 +376,7 @@ fn look_at(ui: &AppWindow, store: &Store, portal: Url) {
             let mut p = Profile::new("", &portal.origin().ascii_serialization(), "");
             p.allow_http = true; // this only looks, and the window warns about it
             // Past a VPN if there is one, as the login itself will go.
-            let route = vpn::connected(&fortinet_core::net::adapters()).and_then(|_| vpn::probe(&p, None).ok());
+            let route = vpn::connected(&fireknock_core::net::adapters()).and_then(|_| vpn::probe(&p, None).ok());
             inspect(&config, &portal, route.map_or(client.clone(), |r| r.client(&client)))
         },
         |ui, found| {
@@ -589,6 +591,19 @@ pub fn connect(ui: &AppWindow, store: Store) -> Timer {
             let _ = store.request_stop();
         }
         let _ = slint::quit_event_loop();
+    });
+    #[cfg(not(target_os = "android"))] // Android does this when the app is uninstalled
+    on!(on_erase, |ui, store| {
+        ui.set_error("".into());
+        ui.set_erasing(true);
+        let store = store.clone();
+        background(&ui, watcher::erase, move |ui, result| {
+            let gone = !store.agreed();
+            ui.set_erasing(false);
+            // Going back makes no sense once the settings are gone.
+            ui.set_erased(gone);
+            show_result(&ui, result, |()| ());
+        });
     });
     on!(on_only_problems_changed, |ui, store| refresh(&ui, &store));
     on!(on_copy_log, |ui, store| {

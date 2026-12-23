@@ -1,9 +1,9 @@
 //! Keeps the app in the system tray while automatic login runs. The window is
 //! made when it's opened and dropped when it's closed, to use little memory.
 use crate::{AppWindow, PROGRAM, SHOW, StatusView, Tray, connect, forms, watcher};
-use fortinet_core::crash;
-use fortinet_core::log::{self, Level, Part};
-use fortinet_core::store::{Store, now};
+use fireknock_core::crash;
+use fireknock_core::log::{self, Level, Part};
+use fireknock_core::store::{Store, now};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
 use std::cell::{Cell, RefCell};
@@ -60,7 +60,12 @@ pub fn summary(v: &StatusView) -> String {
 impl App {
     /// Shows the icon once the user has agreed to the app, and updates it.
     fn show_tray(self: &Rc<Self>) {
-        if self.no_tray.get() || !self.store.agreed() {
+        if self.no_tray.get() {
+            return;
+        }
+        if !self.store.agreed() {
+            // Also after everything was deleted.
+            self.tray.take();
             return;
         }
         if self.tray.borrow().is_none() {

@@ -38,9 +38,9 @@ pub fn advice(adapters: &[Adapter]) -> Option<String> {
     let about = &adapters.iter().find(|a| a.vpn)?.about;
     let has = |word: &str| about.contains(word);
     let text = if has("mullvad") {
-        "In Mullvad's VPN settings, turn on Local network sharing. Or add fortinet-watcher to Split tunneling, which lets out this app alone."
+        "In Mullvad's VPN settings, turn on Local network sharing. Or add fireknock-watcher to Split tunneling, which lets out this app alone."
     } else if has("proton") {
-        "In Proton VPN's advanced connection settings, turn on Allow LAN connections. Or exclude fortinet-watcher with Split tunneling, which lets out this app alone."
+        "In Proton VPN's advanced connection settings, turn on Allow LAN connections. Or exclude fireknock-watcher with Split tunneling, which lets out this app alone."
     } else if has("tailscale") {
         "In Tailscale's exit node menu, allow local network access."
     } else if has("warp") {
@@ -74,7 +74,7 @@ pub fn remember(store: &Store, p: &Profile) {
 /// here" is only assumed where a login has worked before.
 pub fn place(adapter: Option<&Adapter>) -> Option<String> {
     #[cfg(all(debug_assertions, not(target_os = "android")))]
-    if std::env::var_os("FORTINET_TEST_VPN").is_some() {
+    if std::env::var_os("FIREKNOCK_TEST_VPN").is_some() {
         return Some("test".into());
     }
     adapter?.router.clone()

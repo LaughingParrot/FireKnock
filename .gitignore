@@ -2,6 +2,9 @@
 *.pdb
 # Local reports from "diagnose"
 diagnose-*.txt
+# Signing keys never belong here
+*.jks
+*.keystore
 # Android
 /android/.gradle/
 /android/build/

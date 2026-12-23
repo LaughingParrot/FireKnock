@@ -1,12 +1,12 @@
 //! Turns settings and state into what the window shows, and back.
 use crate::{HealthRow, LogLine, Mark, NetworkForm, ReportRow, SettingsForm, StatusView, Tone, VpnRow};
-use fortinet_core::config::{Config, Profile};
-use fortinet_core::crash::Crash;
-use fortinet_core::health::{Check, Health};
-use fortinet_core::log::{Entry, Level, Part};
-use fortinet_core::report;
-use fortinet_core::store::{State, duration};
-use fortinet_core::vpn::{Memory, Permission};
+use fireknock_core::config::{Config, Profile};
+use fireknock_core::crash::Crash;
+use fireknock_core::health::{Check, Health};
+use fireknock_core::log::{Entry, Level, Part};
+use fireknock_core::report;
+use fireknock_core::store::{State, duration};
+use fireknock_core::vpn::{Memory, Permission};
 use slint::SharedString;
 use std::collections::BTreeMap;
 
@@ -217,7 +217,7 @@ pub fn portal_address(text: &str) -> Result<url::Url, String> {
 
 /// Every VPN the app has met, with what it knows about each network.
 pub fn vpns(c: &Config, memory: &Memory) -> Vec<VpnRow> {
-    let row = |k: &fortinet_core::vpn::Known| {
+    let row = |k: &fireknock_core::vpn::Known| {
         let network = c.profiles.iter().find(|p| p.portal == k.portal)?;
         let text = match k.permission {
             Permission::Allowed => "Works with",

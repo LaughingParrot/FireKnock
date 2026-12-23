@@ -1,9 +1,10 @@
 //! What both the watcher program and the Android app can be asked to do.
-use fortinet_core::config::{Config, Profile};
-use fortinet_core::log::Part;
-use fortinet_core::login::{Online, Outcome, log_in};
-use fortinet_core::store::{State, Store, now};
-use fortinet_core::{credentials, net, vpn};
+use fireknock_core::config::{Config, Profile};
+use fireknock_core::log::Part;
+use fireknock_core::login::{Online, Outcome, log_in};
+use fireknock_core::store::{State, Store, now};
+use fireknock_core::{credentials, net, vpn};
+use std::time::{Duration, Instant};
 
 pub fn find(store: &Store, name: &str) -> Result<(Config, Profile), String> {
     let config = store.config()?;
@@ -42,6 +43,36 @@ pub fn remove(store: &Store, name: &str) -> Result<(), String> {
     }
     // Some Linux systems have no password store. That mustn't keep the network.
     credentials::delete(&p).map_err(|e| format!("{} was removed, but its password couldn't be deleted: {e}", p.name))
+}
+
+/// Stops the watcher and deletes everything the app has kept: passwords,
+/// networks, settings, logs and crash files.
+pub fn erase(store: &Store) -> Result<(), String> {
+    if store.watcher_running() {
+        store.request_stop()?;
+        // It can be waiting for a portal that doesn't answer.
+        let end = Instant::now() + Duration::from_secs(45);
+        while store.watcher_running() {
+            if Instant::now() > end {
+                return Err("nothing was deleted, because automatic login didn't stop. Try again".into());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let mut problems = vec![];
+    match store.config() {
+        Ok(c) => {
+            for p in &c.profiles {
+                if let Err(e) = credentials::delete(p) {
+                    problems.push(format!("the password for {} couldn't be deleted: {e}", p.name));
+                }
+            }
+        }
+        Err(e) => problems.push(format!("saved passwords may remain, because the networks can't be read: {e}")),
+    }
+    // Go on, so a system without a password store can be cleaned too.
+    problems.extend(store.erase().err());
+    if problems.is_empty() { Ok(()) } else { Err(problems.join("; ")) }
 }
 
 /// Returns 0 if logged in, 10 if already online, 11 if rejected, 12 if unreachable

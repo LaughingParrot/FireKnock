@@ -1,4 +1,4 @@
-package io.github.laughingparrot.fortinetautologin
+package io.github.laughingparrot.fireknock
 
 import android.app.Service
 import android.content.BroadcastReceiver

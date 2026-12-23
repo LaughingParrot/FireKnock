@@ -11,8 +11,11 @@ A complete rewrite in Rust, now called FireKnock.
 - Warns when a VPN blocks the login, and says what to change.
 - Has a window, a tray icon, a log, health checks and crash reports you can edit
   before sending.
+- Can delete everything it has kept, from its settings or while uninstalling on
+  Windows.
+- Downloads are signed by GitHub, and the Android app with its own key.
 
 ## 1.0.1 and earlier
 
 The Python version, "Fortinet Auto WiFi-Login", for Windows and BITS Pilani only.
-See the [releases](https://github.com/LaughingParrot/fortinet-auto-wifi-login/releases).
+See the [releases](https://github.com/LaughingParrot/fireknock/releases).

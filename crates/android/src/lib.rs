@@ -3,13 +3,13 @@
 //! The screens and the watcher run in separate processes of one app, and talk
 //! through files as the two desktop programs do.
 #![cfg(target_os = "android")]
-use fortinet_core::crash::{self, Crash};
-use fortinet_core::credentials::{Secrets, use_store};
-use fortinet_core::log::Part;
-use fortinet_core::net::phone::{self, Networks};
-use fortinet_core::store::{APP_DIR, State, Store, duration, now};
-use fortinet_core::wake;
-use fortinet_watcher::watch;
+use fireknock_core::crash::{self, Crash};
+use fireknock_core::credentials::{Secrets, use_store};
+use fireknock_core::log::Part;
+use fireknock_core::net::phone::{self, Networks};
+use fireknock_core::store::{APP_DIR, State, Store, duration, now};
+use fireknock_core::wake;
+use fireknock_watcher::watch;
 use jni::errors::{Error, ThrowRuntimeExAndDefault};
 use jni::objects::{Global, JClass, JObject, JString, JValue};
 use jni::strings::JNIStr;
@@ -96,7 +96,7 @@ impl watch::Host for Phone {
 
 /// Runs first in both processes. `screens` is true in the one with the window.
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_start<'a>(
+extern "system" fn Java_io_github_laughingparrot_fireknock_Native_start<'a>(
     mut env: EnvUnowned<'a>,
     class: JClass<'a>,
     context: JObject<'a>,
@@ -112,9 +112,9 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_start<
         use_store(Box::new(KeyStore));
         rustls_platform_verifier::android::init_with_env(env, context)?;
         if screens {
-            let _ = fortinet_ui::watcher::START.set(start_service);
-            let _ = fortinet_ui::watcher::OPEN.set(|link| done(call(jni_str!("openLink"), [Some(link), None])));
-            let _ = fortinet_ui::watcher::BARS.set(|dark| {
+            let _ = fireknock::watcher::START.set(start_service);
+            let _ = fireknock::watcher::OPEN.set(|link| done(call(jni_str!("openLink"), [Some(link), None])));
+            let _ = fireknock::watcher::BARS.set(|dark| {
                 let _ = call(jni_str!("colorBars"), [Some(if dark { "true" } else { "false" }), None]);
             });
             // Requests must not start a watcher the user has turned off.
@@ -131,7 +131,7 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_start<
 
 /// Watches until asked to stop. Returns null, or what went wrong.
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_run<'a>(
+extern "system" fn Java_io_github_laughingparrot_fireknock_Native_run<'a>(
     mut env: EnvUnowned<'a>,
     _: JClass<'a>,
 ) -> JString<'a> {
@@ -145,7 +145,7 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_run<'a
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_wake<'a>(
+extern "system" fn Java_io_github_laughingparrot_fireknock_Native_wake<'a>(
     _: EnvUnowned<'a>,
     _: JClass<'a>,
     check: jboolean,
@@ -155,7 +155,7 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_wake<'
 
 /// A crash that Java or Android noticed.
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_crash<'a>(
+extern "system" fn Java_io_github_laughingparrot_fireknock_Native_crash<'a>(
     mut env: EnvUnowned<'a>,
     _: JClass<'a>,
     kind: JString<'a>,
@@ -181,7 +181,7 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_crash<
 }
 
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_note<'a>(
+extern "system" fn Java_io_github_laughingparrot_fireknock_Native_note<'a>(
     mut env: EnvUnowned<'a>,
     _: JClass<'a>,
     text: JString<'a>,
@@ -198,7 +198,7 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_note<'
 
 /// Android's current networks. `wifi` is 0 without one.
 #[unsafe(no_mangle)]
-extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_network<'a>(
+extern "system" fn Java_io_github_laughingparrot_fireknock_Native_network<'a>(
     mut env: EnvUnowned<'a>,
     _: JClass<'a>,
     wifi: jlong,
@@ -223,7 +223,7 @@ extern "system" fn Java_io_github_laughingparrot_fortinetautologin_Native_networ
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
     // `run` reports its own mistakes.
-    if let Err(e) = slint::android::init(app).map_err(|e| e.to_string()).and_then(|()| fortinet_ui::run())
+    if let Err(e) = slint::android::init(app).map_err(|e| e.to_string()).and_then(|()| fireknock::run())
         && let Ok(s) = Store::open()
     {
         s.error(Part::Window, &e);

@@ -1,6 +1,6 @@
 //! Runs the real watcher program: wrong commands, damaged files, sudden ends and
 //! portals that come and go. Each test has its own folder and fake portal.
-use fortinet_core::crash;
+use fireknock_core::crash;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
@@ -96,14 +96,14 @@ impl App {
         if cfg!(unix) {
             assert!(
                 Command::new("cp")
-                    .arg(env!("CARGO_BIN_EXE_fortinet-watcher"))
+                    .arg(env!("CARGO_BIN_EXE_fireknock-watcher"))
                     .arg(&program)
                     .status()
                     .unwrap()
                     .success()
             );
         } else {
-            std::fs::copy(env!("CARGO_BIN_EXE_fortinet-watcher"), &program).unwrap();
+            std::fs::copy(env!("CARGO_BIN_EXE_fireknock-watcher"), &program).unwrap();
         }
         std::fs::create_dir(folder.path().join("data")).unwrap();
         Self { folder, program, running: vec![] }
@@ -116,7 +116,7 @@ impl App {
     }
     fn command(&self, args: &[&str]) -> Command {
         let mut c = Command::new(&self.program);
-        c.args(args).env("FORTINET_AUTO_LOGIN_DIR", self.folder.path().join("data")).current_dir(self.folder.path());
+        c.args(args).env("FIREKNOCK_DIR", self.folder.path().join("data")).current_dir(self.folder.path());
         c
     }
     fn say(&self, args: &[&str], input: &str) -> (i32, String) {
@@ -144,7 +144,7 @@ impl App {
         let errors = std::fs::File::create(self.folder.path().join("expected.txt")).unwrap();
         let child = self
             .command(&["run"])
-            .env("FORTINET_TEST_CRASH", how)
+            .env("FIREKNOCK_TEST_CRASH", how)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(errors)
@@ -302,7 +302,7 @@ fn every_kind_of_crash_leaves_a_file() {
                     "{how}: {c:?}"
                 );
                 assert!(c.place.contains(place) && c.message.contains(message) && !c.system.is_empty(), "{how}: {c:?}");
-                assert!(c.time.abs_diff(fortinet_core::store::now()) < 60, "{how}: {c:?}");
+                assert!(c.time.abs_diff(fireknock_core::store::now()) < 60, "{how}: {c:?}");
                 assert!(how == "freeze" || c.trace.lines().count() > 3, "{how}: {c:?}");
                 // The next start is normal, and the crash waits for the user.
                 app.kill();
@@ -556,6 +556,37 @@ fn networks_with_the_same_login_share_a_password() {
     assert_eq!(app.say(&["forget", &url, "crash-test-user"], "").0, 0);
     app.settings(&url, "");
     assert!(app.say(&["login", "Test"], "").1.contains("no password is saved"));
+}
+
+#[cfg(windows)]
+#[test]
+fn erasing_leaves_nothing() {
+    let (mut app, _portal, url) = ready("");
+    app.start();
+    app.wait("a login", || app.status() == "online");
+    for no in ["", "no\n", "y\n"] {
+        let (code, text) = app.say(&["erase"], no);
+        assert!(code == 1 && text.contains("nothing was deleted"), "{code} {text}");
+    }
+    assert!(app.alive() == 1 && app.file("config.toml").exists());
+    let (code, text) = app.say(&["erase"], "yes\n");
+    assert!(code == 0 && text.contains("Everything was deleted"), "{code} {text}");
+    app.wait_for_the_end();
+    // The test's own file is the only one that isn't the app's.
+    let left: Vec<_> = std::fs::read_dir(app.file("")).unwrap().map(|f| f.unwrap().file_name()).collect();
+    assert_eq!(left, ["cleanup"]);
+    app.settings(&url, "");
+    assert!(app.say(&["login", "Test"], "").1.contains("no password is saved"));
+}
+
+/// Without the list of networks, nobody can know which passwords to delete.
+#[test]
+fn erasing_damaged_settings_says_what_may_remain() {
+    let app = App::new();
+    std::fs::write(app.file("config.toml"), "[[profiles").unwrap();
+    let (code, text) = app.say(&["erase", "--yes"], "");
+    assert!(code == 1 && text.contains("saved passwords may remain"), "{code} {text}");
+    assert!(!app.file("").exists());
 }
 
 #[cfg(windows)]

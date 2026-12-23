@@ -60,7 +60,7 @@ pub fn adapters() -> Vec<Adapter> {
             .collect();
     // A test with a pretended VPN must not notice the computer's own.
     #[cfg(all(debug_assertions, not(target_os = "android")))]
-    if std::env::var_os("FORTINET_TEST_VPN").is_some() {
+    if std::env::var_os("FIREKNOCK_TEST_VPN").is_some() {
         all.retain(|a| !a.vpn);
     }
     #[cfg(all(debug_assertions, not(target_os = "android")))]
@@ -136,11 +136,11 @@ fn announced_dns(_: &str) -> Vec<IpAddr> {
     vec![]
 }
 
-/// For tests, and only in debug builds: the file named by `FORTINET_TEST_VPN`
+/// For tests, and only in debug builds: the file named by `FIREKNOCK_TEST_VPN`
 /// holds a VPN's name, then `open` or `blocked`.
 #[cfg(all(debug_assertions, not(target_os = "android")))]
 pub(crate) fn pretend_vpn() -> Option<(String, bool)> {
-    let text = std::fs::read_to_string(std::env::var_os("FORTINET_TEST_VPN")?).ok()?;
+    let text = std::fs::read_to_string(std::env::var_os("FIREKNOCK_TEST_VPN")?).ok()?;
     let (name, state) = text.trim().split_once('\n')?;
     Some((name.trim().into(), state.trim() == "open"))
 }

@@ -3,11 +3,11 @@
 mod common;
 
 use common::*;
-use fortinet_core::config::{Config, Profile, Theme as Choice};
-use fortinet_core::crash::{self, Crash};
-use fortinet_core::report;
-use fortinet_core::store::{Store, now};
-use fortinet_ui::{AppWindow, Kind, Look, Mark, Tab, Theme, connect};
+use fireknock::{AppWindow, Kind, Look, Mark, Tab, Theme, connect};
+use fireknock_core::config::{Config, Profile, Theme as Choice};
+use fireknock_core::crash::{self, Crash};
+use fireknock_core::report;
+use fireknock_core::store::{Store, now};
 use slint::{ComponentHandle, Model};
 
 fn crashed(message: &str) -> Crash {
@@ -28,7 +28,7 @@ fn the_user_decides_about_everything_that_is_sent() {
     let watcher = prepare(folder.path());
     let link = folder.path().join("link");
     // SAFETY: this is the only test in this program, and no other thread runs yet.
-    unsafe { std::env::set_var("FORTINET_TEST_LINK", &link) };
+    unsafe { std::env::set_var("FIREKNOCK_TEST_LINK", &link) };
     let _cleanup = Cleanup(watcher);
     let store = Store::open().unwrap();
     let mut p = Profile::new("Hostel", "https://fw.private.example:1003", "f2023xyz");
@@ -38,7 +38,7 @@ fn the_user_decides_about_everything_that_is_sent() {
     // What GitHub's page would show, as (title, text).
     let opened = || {
         let url = url::Url::parse(&std::fs::read_to_string(&link).unwrap()).unwrap();
-        assert!(url.as_str().starts_with("https://github.com/LaughingParrot/fortinet-auto-wifi-login/issues/new?"));
+        assert!(url.as_str().starts_with("https://github.com/LaughingParrot/fireknock/issues/new?"));
         let get = |k: &str| url.query_pairs().find(|(n, _)| n == k).unwrap().1.into_owned();
         std::fs::remove_file(&link).unwrap();
         (get("title"), get("body"))

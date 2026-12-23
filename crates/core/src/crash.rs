@@ -274,7 +274,7 @@ pub fn rest(on: bool) {
 /// Writes a crash file if nothing calls [`beat`] for `longest`.
 pub fn watch_for_freezes(program: &'static str, longest: Duration) {
     #[cfg(debug_assertions)]
-    let longest = if std::env::var_os("FORTINET_TEST_CRASH").is_some() { Duration::from_secs(5) } else { longest };
+    let longest = if std::env::var_os("FIREKNOCK_TEST_CRASH").is_some() { Duration::from_secs(5) } else { longest };
     const STEP: Duration = Duration::from_secs(5);
     let limit = longest.as_secs() / STEP.as_secs();
     let _ = std::thread::Builder::new().name("freeze watch".into()).spawn(move || {
@@ -321,7 +321,7 @@ pub fn test_crash() {
     fn endless(n: u64) -> u64 {
         std::hint::black_box([n; 64])[3] + endless(n + 1)
     }
-    match std::env::var("FORTINET_TEST_CRASH").as_deref() {
+    match std::env::var("FIREKNOCK_TEST_CRASH").as_deref() {
         Ok("panic") => {
             let list: Vec<u8> = vec![];
             let _ = std::hint::black_box(&list)[std::hint::black_box(7)];

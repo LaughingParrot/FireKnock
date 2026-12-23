@@ -45,8 +45,8 @@ data or memory.
 
 | Program | Runs | Does |
 |---|---|---|
-| `fortinet-watcher` | From sign-in, one copy per user | Checks, login, notifications, password storage. No Slint |
-| `fortinet-ui` | From sign-in or when opened, one copy per user | Tray icon, setup, settings, status |
+| `fireknock-watcher` | From sign-in, one copy per user | Checks, login, notifications, password storage. No Slint |
+| `fireknock` | From sign-in or when opened, one copy per user | Tray icon, setup, settings, status |
 
 They share a library crate holding settings, portal parsing and the login flow.
 The Python version remains in git history.
@@ -273,7 +273,7 @@ was checked at both layers:
 The Linux tests ran in separate network namespaces, with the portal's side
 recording where each connection came from. The WARP test used a private router
 address and public test pages. To repeat it with any VPN, run
-`cargo run -p fortinet-core --example past_vpn`.
+`cargo run -p fireknock-core --example past_vpn`.
 
 WARP also points every adapter's DNS setting at itself. The app then asks the DNS
 server the Wi-Fi announced, or the router.
@@ -320,6 +320,20 @@ where systemd is unavailable. Turning the setting off removes the entry.
 If the old "Fortinet Auto Login" scheduled task exists, tell the user that both
 versions would run, and explain how to remove it. Don't remove it for them.
 
+## Install, update and remove
+
+- The Windows installer works for one account, without administrator rights. It ends
+  both programs before it replaces or removes them. An update keeps everything.
+- `fireknock-watcher erase` stops the watcher, then deletes every saved password, the
+  networks, settings, logs and crash files. It deletes only files the app made, since
+  the folder can be changed. If a password can't be deleted, it says so.
+- **Settings > Delete everything** and the Windows uninstaller's **Delete the
+  application data** both run that command. macOS and Linux run nothing when an app is
+  deleted, so there the button comes first.
+- Removing the app without that choice keeps the data, for a later install.
+- GitHub signs every download from the main branch or a version tag, in a separate job
+  that runs no library's build code. The Android key is only available there.
+
 ## Android
 
 The settings, portal and login code is shared. Slint draws the screens. A small
@@ -361,7 +375,7 @@ screens are parts of one app.
 
 ## Diagnostics
 
-`fortinet-watcher diagnose` saves a cleaned report: adapters, DNS results, TLS
+`fireknock-watcher diagnose` saves a cleaned report: adapters, DNS results, TLS
 version, certificate, redirects and page structure. It doesn't log in unless
 asked.
 

@@ -4,12 +4,14 @@
 mod common;
 
 use common::*;
-use fortinet_core::config::Config;
-use fortinet_core::store::Store;
-use fortinet_ui::{AppWindow, Step, Tab, connect};
+use fireknock::{AppWindow, Step, Tab, connect};
+use fireknock_core::config::{Config, Profile};
+use fireknock_core::credentials;
+use fireknock_core::store::Store;
 use slint::ComponentHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 #[test]
 fn from_first_run_to_a_changed_password() {
@@ -101,7 +103,30 @@ fn from_first_run_to_a_changed_password() {
     assert_eq!((ui.get_tab(), ui.get_error().as_str()), (Tab::Networks, ""));
     assert_eq!(store.config().unwrap().profiles[0].name, "Renamed");
 
-    press(&ui, "Edit Renamed");
+    // A second network with the same login, so they share the password.
+    let mut config = store.config().unwrap();
+    let kept = config.profiles[0].clone();
+    config.profiles.push(Profile { name: "Test".into(), ..kept.clone() });
+    store.save_config(&config).unwrap();
+    press(&ui, "Networks");
+    press(&ui, "Edit Test");
     press(&ui, "Remove network");
-    assert!(store.config().unwrap().profiles.is_empty());
+    assert_eq!(store.config().unwrap().profiles, std::slice::from_ref(&kept));
+
+    press(&ui, "Settings");
+    press(&ui, "Delete everything");
+    wait(&ui, "the question", |ui| ui.get_tab() == Tab::Erase);
+    press(&ui, "Cancel");
+    wait(&ui, "the settings", |ui| ui.get_tab() == Tab::Settings);
+    assert!(store.watcher_running() && credentials::load(&kept).unwrap().is_some());
+    press(&ui, "Delete everything");
+    wait(&ui, "the question again", |ui| ui.get_tab() == Tab::Erase);
+    press(&ui, "Delete everything");
+    wait(&ui, "the end", |ui| ui.get_erased());
+    assert_eq!(ui.get_error(), "");
+    assert_eq!(credentials::load(&kept).unwrap(), None);
+    // The open window mustn't bring anything back.
+    let end = Instant::now() + Duration::from_millis(2500);
+    wait(&ui, "a few seconds", move |_| Instant::now() > end);
+    assert!(!store.dir.exists(), "{:?}", std::fs::read_dir(&store.dir).map(|f| f.flatten().collect::<Vec<_>>()));
 }

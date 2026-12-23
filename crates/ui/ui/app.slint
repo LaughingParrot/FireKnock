@@ -5,7 +5,7 @@ import "fonts/Barlow-SemiBold.ttf";
 import "fonts/BarlowCondensed-SemiBold.ttf";
 export { Theme }
 
-export enum Tab { status, networks, activity, settings, help, edit, report, setup, welcome }
+export enum Tab { status, networks, activity, settings, help, edit, erase, report, setup, welcome }
 export enum Look { system, light, dark }
 export enum Kind { idea, bug, contribute }
 // The colour of the status area.
@@ -273,6 +273,10 @@ export component AppWindow inherits Window {
     in property <string> check-website;
     callback agree;
     callback quit;
+    in-out property <bool> erasing;
+    // Everything is deleted, so only closing the app is left.
+    in-out property <bool> erased;
+    callback erase;
     callback only-problems-changed;
     callback open-report(int);
     // Opens GitHub with the text filled in.
@@ -294,7 +298,7 @@ export component AppWindow inherits Window {
     in property <string> version;
     property <bool> narrow: root.width < 720px;
     property <length> page-width: narrow ? root.width : root.width - (first ? 0px : 208px);
-    property <bool> first: tab == Tab.setup || tab == Tab.welcome;
+    property <bool> first: tab == Tab.setup || tab == Tab.welcome || erased;
     property <string> start-label: phone ? "Start when the phone starts" : "Start when I sign in";
     property <length> gutter: narrow ? 20px : max(36px, (page-width - 680px) / 2);
     property <[{tab: Tab, text: string, icon: image}]> tabs: [
@@ -304,7 +308,7 @@ export component AppWindow inherits Window {
         { tab: Tab.settings, text: "Settings", icon: @image-url("icons/settings.svg") },
         { tab: Tab.help, text: "Help", icon: @image-url("icons/help.svg") },
     ];
-    pure function shows(t: Tab) -> bool { tab == t || (tab == Tab.edit && t == Tab.networks) || (tab == Tab.report && t == Tab.help) }
+    pure function shows(t: Tab) -> bool { tab == t || (tab == Tab.edit && t == Tab.networks) || (tab == Tab.report && t == Tab.help) || (tab == Tab.erase && t == Tab.settings) }
     pure function paint(m: Mark) -> color { m == Mark.good ? Theme.good : m == Mark.idle ? Theme.edge : Theme.warn }
     pure function say(m: Mark) -> string { m == Mark.good ? "Good" : m == Mark.idle ? "Not in use" : m == Mark.attention ? "Needs attention" : "Not working" }
 
@@ -517,6 +521,28 @@ export component AppWindow inherits Window {
                 Btn { text: "Save"; primary: true; clicked => { save-settings(); } }
                 Btn { text: "Restore defaults"; clicked => { default-settings(); } }
                 if saved != "": Text { text: saved; color: Theme.soft; vertical-alignment: center; font-size: 15px; }
+            }
+            if !phone: List {
+                Row { label: "Delete everything"; note: "Passwords, networks, settings and logs on this computer."; last: true; Btn { text: "Delete"; accessible-label: "Delete everything"; clicked => { open-tab(Tab.erase); } } }
+            }
+        }
+
+        if tab == Tab.erase: Page {
+            gutter: root.gutter;
+            Title { text: !erased ? "Delete everything" : error == "" ? "Everything was deleted" : "Almost everything was deleted"; }
+            if error != "": Banner { text: error; }
+            if erased: Note { text: "FireKnock no longer starts by itself. You can uninstall it now, or open it again to start from the beginning."; }
+            if erased: HorizontalLayout { alignment: start; Btn { text: "Close"; primary: true; clicked => { quit(); } } }
+            if !erased: Note { text: "Do this before you uninstall the app, or to start again. It can't be undone."; }
+            if !erased: List {
+                Row { label: "Your passwords"; note: "They're deleted from the system's password store."; }
+                Row { label: "Your networks and settings"; }
+                Row { label: "Logs and crash files"; }
+                Row { label: "Automatic login"; note: "It stops, and no longer starts when you sign in."; last: true; }
+            }
+            if !erased: Buttons {
+                Btn { text: erasing ? "Deleting" : "Delete everything"; primary: true; enabled: !erasing; clicked => { erase(); } }
+                Btn { text: "Cancel"; enabled: !erasing; clicked => { open-tab(Tab.settings); } }
             }
         }
 

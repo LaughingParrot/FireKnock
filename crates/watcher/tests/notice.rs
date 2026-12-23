@@ -1,8 +1,8 @@
 //! The notification about an earlier crash, shown to a pretended user.
-use fortinet_core::config::Config;
-use fortinet_core::crash::{self, Crash};
-use fortinet_core::store::{Store, now};
-use fortinet_watcher::watch::{self, Host};
+use fireknock_core::config::Config;
+use fireknock_core::crash::{self, Crash};
+use fireknock_core::store::{Store, now};
+use fireknock_watcher::watch::{self, Host};
 use std::sync::Mutex;
 use std::time::Duration;
 

@@ -10,6 +10,25 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// Everything the programs write next to the logs and crash files.
+const OWN_FILES: [&str; 15] = [
+    "agreed",
+    "config.toml",
+    "health.json",
+    "login-now",
+    "paused",
+    "reports.json",
+    "running-watcher",
+    "running-window",
+    "show-window",
+    "state.json",
+    "stop",
+    "vpn-request",
+    "vpn.json",
+    "watcher.lock",
+    "window.lock",
+];
+
 #[derive(Debug, Clone)]
 pub struct Store {
     pub dir: PathBuf,
@@ -60,9 +79,14 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+/// Windows installs the app in `FireKnock` next to this folder and ignores case, so
+/// there the settings need another name.
+#[cfg(not(target_os = "android"))]
+const FOLDER: &str = if cfg!(windows) { "fireknock-data" } else { "fireknock" };
+
 #[cfg(not(target_os = "android"))]
 fn default_dir() -> Result<PathBuf, String> {
-    Ok(directories::ProjectDirs::from("", "", "fortinet-auto-login")
+    Ok(directories::ProjectDirs::from("", "", FOLDER)
         .ok_or("can't find your settings folder")?
         .config_local_dir()
         .to_path_buf())
@@ -78,9 +102,9 @@ fn default_dir() -> Result<PathBuf, String> {
 }
 
 impl Store {
-    /// `FORTINET_AUTO_LOGIN_DIR` overrides the folder, which tests rely on.
+    /// `FIREKNOCK_DIR` overrides the folder, which tests rely on.
     pub fn open() -> Result<Self, String> {
-        let dir = match std::env::var_os("FORTINET_AUTO_LOGIN_DIR") {
+        let dir = match std::env::var_os("FIREKNOCK_DIR") {
             Some(d) => d.into(),
             None => default_dir()?,
         };
@@ -194,6 +218,33 @@ impl Store {
         fs::remove_file(self.dir.join("stop")).is_ok()
     }
 
+    /// Deletes the app's own files, and its folder if nothing else is in it.
+    /// `FIREKNOCK_DIR` can name any folder, so other files must stay.
+    pub fn erase(&self) -> Result<(), String> {
+        let mut problem = Ok(());
+        let mut check = |what: &Path, result: std::io::Result<()>| match result {
+            Err(e) if e.kind() != ErrorKind::NotFound => problem = Err(format!("{}: {e}", what.display())),
+            _ => {}
+        };
+        let crashes = self.dir.join(crate::crash::FOLDER);
+        check(&crashes, fs::remove_dir_all(&crashes));
+        for file in fs::read_dir(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?.flatten() {
+            let name = file.file_name();
+            let name = name.to_string_lossy();
+            if OWN_FILES.contains(&&*name) || log::is_log(&name) || name.ends_with(".part") {
+                check(&file.path(), fs::remove_file(file.path()));
+            }
+        }
+        // Windows has one more folder around it.
+        if fs::remove_dir(&self.dir).is_ok()
+            && cfg!(windows)
+            && let Some(outer) = self.dir.parent().filter(|p| p.ends_with("fireknock-data"))
+        {
+            let _ = fs::remove_dir(outer);
+        }
+        problem
+    }
+
     /// The lock is free only when no watcher is running.
     pub fn watcher_running(&self) -> bool {
         matches!(self.lock(), Ok(None))
@@ -272,6 +323,37 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let store = Store { dir: folder.path().to_path_buf() };
         (folder, store)
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn settings_stay_out_of_the_installed_app() {
+        let dir = default_dir().unwrap().to_string_lossy().to_lowercase();
+        assert!(!dir.contains("\\fireknock\\") && !dir.ends_with("\\fireknock"), "{dir}");
+    }
+
+    #[test]
+    fn erasing_leaves_other_files_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let s = Store { dir: folder.path().join("app") };
+        let fill = || {
+            fs::create_dir_all(s.dir.join(crate::crash::FOLDER)).unwrap();
+            fs::write(s.dir.join(crate::crash::FOLDER).join("1.txt"), "").unwrap();
+            for name in OWN_FILES.iter().chain(&["app.log", "app.1.log", "config.7-0.part"]) {
+                fs::write(s.dir.join(name), "").unwrap();
+            }
+        };
+        fill();
+        s.erase().unwrap();
+        assert!(!s.dir.exists(), "{:?}", fs::read_dir(&s.dir).map(|f| f.flatten().collect::<Vec<_>>()));
+        assert!(s.erase().is_err(), "there is no folder to erase");
+        fill();
+        fs::write(s.dir.join("thesis.docx"), "mine").unwrap();
+        fs::create_dir(s.dir.join("photos")).unwrap();
+        s.erase().unwrap();
+        let mut left: Vec<_> = fs::read_dir(&s.dir).unwrap().map(|f| f.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["photos", "thesis.docx"]);
     }
 
     #[test]

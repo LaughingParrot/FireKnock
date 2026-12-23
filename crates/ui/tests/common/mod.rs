@@ -1,6 +1,6 @@
 //! A fake portal, and ways to press the window's buttons.
 #![allow(dead_code)] // not every test uses all of it
-use fortinet_ui::AppWindow;
+use fireknock::AppWindow;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::cell::Cell;
@@ -109,13 +109,13 @@ impl Drop for Cleanup {
 
 /// Builds the watcher and points it and the window at `folder`.
 pub fn prepare(folder: &std::path::Path) -> String {
-    let built = Command::new(env!("CARGO")).args(["build", "-q", "-p", "fortinet-watcher"]).status().unwrap();
+    let built = Command::new(env!("CARGO")).args(["build", "-q", "-p", "fireknock-watcher"]).status().unwrap();
     assert!(built.success());
-    let watcher = format!("{}/../../target/debug/fortinet-watcher.exe", env!("CARGO_MANIFEST_DIR"));
+    let watcher = format!("{}/../../target/debug/fireknock-watcher.exe", env!("CARGO_MANIFEST_DIR"));
     // SAFETY: each test program has one test, and no other thread runs yet.
     unsafe {
-        std::env::set_var("FORTINET_WATCHER", &watcher);
-        std::env::set_var("FORTINET_AUTO_LOGIN_DIR", folder);
+        std::env::set_var("FIREKNOCK_WATCHER", &watcher);
+        std::env::set_var("FIREKNOCK_DIR", folder);
     }
     watcher
 }

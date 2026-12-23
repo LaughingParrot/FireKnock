@@ -12,16 +12,19 @@ val oldestAndroid = 28
 fun locked(name: String): String =
     Regex("name = \"$name\"\\s+version = \"([^\"]+)\"").find(File(repo, "Cargo.lock").readText())!!.groupValues[1]
 
+val version = Regex("version = \"([^\"]+)\"").find(File(repo, "Cargo.toml").readText())!!.groupValues[1]
+
 android {
-    namespace = "io.github.laughingparrot.fortinetautologin"
+    namespace = "io.github.laughingparrot.fireknock"
     compileSdk = 36
     ndkVersion = rootNdk
     defaultConfig {
         applicationId = namespace
         minSdk = oldestAndroid
         targetSdk = 36
-        versionCode = 1
-        versionName = Regex("version = \"([^\"]+)\"").find(File(repo, "Cargo.toml").readText())!!.groupValues[1]
+        // Android installs an update only if this number grows: 1.2.3 becomes 10203.
+        versionCode = version.split(".").fold(0) { sum, part -> sum * 100 + part.toInt() }
+        versionName = version
     }
     signingConfigs {
         // Set these to sign a release. Without them it's left unsigned.
@@ -75,12 +78,14 @@ abstract class RustLibrary : DefaultTask() {
         val windows = System.getProperty("os.name").startsWith("Windows")
         val bin = ndk.dir("toolchains/llvm/prebuilt").get().asFile.listFiles()!!.first { it.isDirectory }.resolve("bin")
         val home = File(System.getProperty("user.home"), ".cargo/bin/cargo" + if (windows) ".exe" else "")
+        // Or the app would still contain what an earlier build made.
+        files.delete { delete(output) }
         for ((abi, target) in kinds.get()) {
             val clang = bin.resolve("$target${oldest.get()}-clang" + if (windows) ".cmd" else "").path
             val name = target.replace('-', '_')
             exec.exec {
                 workingDir = repo.get().asFile
-                commandLine(if (home.exists()) home.path else "cargo", "build", "--release", "--package", "fortinet-android", "--target", target)
+                commandLine(if (home.exists()) home.path else "cargo", "build", "--release", "--package", "fireknock-android", "--target", target)
                 environment("CARGO_TARGET_${name.uppercase()}_LINKER", clang)
                 environment("CC_$name", clang)
                 environment("AR_$name", bin.resolve("llvm-ar" + if (windows) ".exe" else "").path)
@@ -92,7 +97,7 @@ abstract class RustLibrary : DefaultTask() {
                 environment("CARGO_TARGET_${name.uppercase()}_RUSTFLAGS", "-Clink-arg=-Wl,-z,max-page-size=16384,-z,defs")
             }
             files.copy {
-                from(repo.file("target/$target/release/libfortinet_android.so"))
+                from(repo.file("target/$target/release/libfireknock_android.so"))
                 into(output.dir(abi))
             }
         }

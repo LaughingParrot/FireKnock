@@ -1,9 +1,9 @@
 //! A report on the portal and network. Sends no username or password.
 use crate::watch::client;
-use fortinet_core::config::Config;
-use fortinet_core::http::{Client, Cookies, Response};
-use fortinet_core::net::{self, Adapter};
-use fortinet_core::portal::{find_link, needs_other_sign_in, parse_form, redact};
+use fireknock_core::config::Config;
+use fireknock_core::http::{Client, Cookies, Response};
+use fireknock_core::net::{self, Adapter};
+use fireknock_core::portal::{find_link, needs_other_sign_in, parse_form, redact};
 use std::fmt::Write;
 use std::time::Instant;
 use url::Url;
@@ -64,7 +64,7 @@ fn fetch(out: &mut String, client: &Client, name: &str, address: &str) {
             Ok(r) => r,
             Err(e) => {
                 let _ = writeln!(out, "    failed after {} ms: {e}", start.elapsed().as_millis());
-                if let fortinet_core::http::NetError::Certificate { fingerprint, .. } = e {
+                if let fireknock_core::http::NetError::Certificate { fingerprint, .. } = e {
                     let _ = writeln!(out, "    certificate fingerprint: {fingerprint}");
                 }
                 return;

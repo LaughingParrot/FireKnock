@@ -142,7 +142,7 @@ impl Client {
         if let Some(p) = url.port() {
             head += &format!(":{p}");
         }
-        head += "\r\nUser-Agent: Mozilla/5.0 (compatible; fortinet-auto-login)\r\nAccept: text/html,*/*\r\nAccept-Encoding: identity\r\nConnection: close\r\n";
+        head += "\r\nUser-Agent: Mozilla/5.0 (compatible; fireknock)\r\nAccept: text/html,*/*\r\nAccept-Encoding: identity\r\nConnection: close\r\n";
         if !cookies.0.is_empty() {
             let list: Vec<_> = cookies.0.iter().map(|(k, v)| format!("{k}={v}")).collect();
             head += &format!("Cookie: {}\r\n", list.join("; "));

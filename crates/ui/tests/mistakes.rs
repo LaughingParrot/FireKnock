@@ -4,10 +4,10 @@
 mod common;
 
 use common::*;
-use fortinet_core::config::{Config, Profile};
-use fortinet_core::credentials;
-use fortinet_core::store::Store;
-use fortinet_ui::{AppWindow, Step, Tab, connect};
+use fireknock::{AppWindow, Step, Tab, connect};
+use fireknock_core::config::{Config, Profile};
+use fireknock_core::credentials;
+use fireknock_core::store::Store;
 use slint::{ComponentHandle, Model};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,7 +19,7 @@ fn mistakes_and_damage_do_no_harm() {
     let watcher = folder.path().join("watcher.exe");
     std::fs::copy(&real, &watcher).unwrap();
     // SAFETY: this is the only test in this program, and no other thread runs yet.
-    unsafe { std::env::set_var("FORTINET_WATCHER", &watcher) };
+    unsafe { std::env::set_var("FIREKNOCK_WATCHER", &watcher) };
     let _cleanup = Cleanup(real);
     let _window_lock = hold_window_lock(folder.path());
     let (online, hidden) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
@@ -86,14 +86,15 @@ fn mistakes_and_damage_do_no_harm() {
     press(&ui, "Use it anyway");
     sign_in("Test", "ui-mistakes-user", "right-one");
     assert!(ui.get_error().contains("is missing"), "{}", ui.get_error());
-    std::fs::copy(format!("{}/../../target/debug/fortinet-watcher.exe", env!("CARGO_MANIFEST_DIR")), &watcher).unwrap();
+    std::fs::copy(format!("{}/../../target/debug/fireknock-watcher.exe", env!("CARGO_MANIFEST_DIR")), &watcher)
+        .unwrap();
     sign_in("Test", "ui-mistakes-user", "right-one");
     assert_eq!(ui.get_step(), Step::Done, "{}", ui.get_error());
     ui.invoke_open_tab(Tab::Networks);
 
     // Editing with wrong values keeps the network as it was.
     let before = network();
-    let edits: [fn(&mut fortinet_ui::NetworkForm); 5] = [
+    let edits: [fn(&mut fireknock::NetworkForm); 5] = [
         |f| f.session = "0".into(),
         |f| f.portal = "nope".into(),
         |f| f.extra = "novalue".into(),

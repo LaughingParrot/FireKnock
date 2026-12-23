@@ -10,6 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const FILE: &str = "app.log";
 const OLDER: [&str; 3] = ["app.1.log", "app.2.log", "app.3.log"];
+
+/// Whether a file with this name is the log, or an older part of it.
+pub fn is_log(name: &str) -> bool {
+    name == FILE || OLDER.contains(&name)
+}
+
 const LARGEST: u64 = 256 * 1024;
 const LONGEST: usize = 2000;
 

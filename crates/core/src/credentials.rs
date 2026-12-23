@@ -20,7 +20,7 @@ mod system {
     use keyring::{Entry, Error};
 
     fn entry(key: &str) -> Result<Entry, Error> {
-        Entry::new("fortinet-auto-login", key)
+        Entry::new("fireknock", key)
     }
     pub fn load(key: &str) -> Result<Option<String>, Error> {
         match entry(key)?.get_password() {

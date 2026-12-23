@@ -1,13 +1,13 @@
 //! The loop that keeps the user logged in.
-use fortinet_core::config::{Config, Profile, YEAR_MINUTES};
-use fortinet_core::health::{Board, Health};
-use fortinet_core::http::{Client, Cookies, NetError};
-use fortinet_core::log::{self, Part};
-use fortinet_core::login::{Online, Outcome, check_online, log_in};
-use fortinet_core::schedule::Schedule;
-use fortinet_core::store::{State, Store, VpnAction, VpnRequest, duration, now};
-use fortinet_core::vpn::{self, Event, Guard, Permission, Reach};
-use fortinet_core::{crash, credentials, net, report};
+use fireknock_core::config::{Config, Profile, YEAR_MINUTES};
+use fireknock_core::health::{Board, Health};
+use fireknock_core::http::{Client, Cookies, NetError};
+use fireknock_core::log::{self, Part};
+use fireknock_core::login::{Online, Outcome, check_online, log_in};
+use fireknock_core::schedule::Schedule;
+use fireknock_core::store::{State, Store, VpnAction, VpnRequest, duration, now};
+use fireknock_core::vpn::{self, Event, Guard, Permission, Reach};
+use fireknock_core::{crash, credentials, net, report};
 use std::time::Duration;
 use url::Url;
 
@@ -81,7 +81,7 @@ pub fn run(store: Store, host: &dyn Host) -> Result<(), String> {
         w.tick();
         #[cfg(debug_assertions)]
         crash::test_crash();
-        fortinet_core::wake::wait(if cfg!(target_os = "android") { w.nap() } else { TICK });
+        fireknock_core::wake::wait(if cfg!(target_os = "android") { w.nap() } else { TICK });
     }
 }
 
@@ -197,7 +197,7 @@ impl Watcher<'_> {
             self.schedule.retry_now();
             self.told = None;
         }
-        if fortinet_core::wake::take_check_early() {
+        if fireknock_core::wake::take_check_early() {
             self.schedule.look_early(now());
         }
         if self.store.paused() {
@@ -551,7 +551,7 @@ impl Watcher<'_> {
     }
 
     fn stop(&mut self, p: &Profile, why: &str) -> bool {
-        self.schedule.stopped = Some(fortinet_core::schedule::Stopped::Rejected);
+        self.schedule.stopped = Some(fireknock_core::schedule::Stopped::Rejected);
         self.show("needs password", why);
         self.tell("Password needed", &format!("{}: {why}.", p.name));
         self.host.open_window();
